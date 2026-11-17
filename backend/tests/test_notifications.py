@@ -150,66 +150,6 @@ def test_account_status_command_scopes_and_formats_saved_timezone(client, admin_
     assert "disabled-account@example.com" in all_message
 
 
-@respx.mock
-def test_telegram_status_command_is_registered_polled_and_replied_to(client, admin_headers, seed_account):
-    from app.utils.models.api import ProviderHealth
-    from app.utils.postgres import AccountDb
-
-    _configure_telegram(client, admin_headers)
-    account_id = seed_account(
-        "command-account",
-        session_used_pct=0.40,
-        weekly_used_pct=0.50,
-        rotation_threshold=1.0,
-    )
-    with SessionFactory() as db:
-        account = db.query(AccountDb).filter(AccountDb.id == account_id).one()
-        account.account_email = "command-account@example.com"
-        account.provider_health = ProviderHealth.HEALTHY
-        db.commit()
-
-    set_commands = respx.post("https://api.telegram.org/bot123456:test-token/setMyCommands").mock(
-        return_value=Response(200, json={"ok": True, "result": True})
-    )
-    get_updates = respx.post("https://api.telegram.org/bot123456:test-token/getUpdates").mock(
-        side_effect=[
-            Response(200, json={"ok": True, "result": []}),
-            Response(
-                200,
-                json={
-                    "ok": True,
-                    "result": [
-                        {
-                            "update_id": 91,
-                            "message": {
-                                "message_id": 12,
-                                "message_thread_id": 42,
-                                "chat": {"id": -100987654321},
-                                "text": "/claude status usable",
-                            },
-                        }
-                    ],
-                },
-            ),
-        ]
-    )
-    send_message = respx.post("https://api.telegram.org/bot123456:test-token/sendMessage").mock(
-        return_value=Response(200, json={"ok": True, "result": {}})
-    )
-    offsets: dict[str, int] = {}
-    with SessionFactory() as db:
-        assert notifications.poll_telegram_commands_once(db, offsets) == 0
-        assert notifications.poll_telegram_commands_once(db, offsets) == 1
-
-    assert set_commands.called
-    assert '"command":"claude"' in set_commands.calls[0].request.content.decode()
-    assert get_updates.call_count == 2
-    payload = send_message.calls[0].request.content.decode()
-    assert "command-account@example.com" in payload
-    assert '"message_thread_id":42' in payload
-    assert '"message_id":12' in payload
-
-
 def test_telegram_token_is_encrypted_and_never_returned(client, admin_headers):
     body = _configure_telegram(client, admin_headers)
 

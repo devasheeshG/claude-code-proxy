@@ -17,6 +17,7 @@ from .proxy import router as proxy_router
 from .stats import router as stats_router
 from .team import router as team_router
 from .users import router as users_router
+from .widgets import router as widgets_router
 
 # Public API (exposed under /api via traefik)
 main_router = APIRouter(prefix="/v1")
@@ -37,3 +38,5 @@ main_router.include_router(proxy_router)
 main_router.include_router(team_router)
 
 __all__ = ["main_router"]
+
+main_router.include_router(widgets_router)
