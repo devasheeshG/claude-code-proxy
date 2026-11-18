@@ -430,6 +430,9 @@ export const api = {
     deleteFallback(id: string) {
         return request<unknown>(`/v1/fallbacks/${id}`, { method: "DELETE" });
     },
+    reauthStart(id: string) {
+        return request<OAuthStartResponse>(`/v1/accounts/${id}/oauth/start`, { method: "POST" });
+    },
     oauthStart() {
         return request<OAuthStartResponse>("/v1/accounts/oauth/start", { method: "POST" });
     },
@@ -440,8 +443,7 @@ export const api = {
         });
         return res.account;
     },
-    // Re-authenticate an existing account in place. Pairs with oauthStart, the
-    // same start call the add-account flow uses.
+    // Re-authenticate an existing account in place using its reauthStart flow.
     async reauthAccount(id: string, body: { code: string; verifier: string }): Promise<Account> {
         const res = await request<{ account: Account }>(`/v1/accounts/${id}/oauth/complete`, {
             method: "POST",

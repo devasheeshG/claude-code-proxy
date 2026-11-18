@@ -236,6 +236,17 @@ def complete_oauth(
     return AccountResponse(account=_build_account(db, account))
 
 
+@router.post("/{account_id}/oauth/start", response_model=OAuthStartResponse)
+def start_reauth(
+    account_id: uuid.UUID,
+    _: str = Depends(security.require_admin),
+    db: Session = Depends(get_db),
+) -> OAuthStartResponse:
+    if db.query(AccountDb).filter(AccountDb.id == account_id).first() is None:
+        raise HTTPException(status_code=404, detail="Account not found")
+    return start_oauth(_)
+
+
 @router.post(
     "/{account_id}/oauth/complete",
     response_model=AccountResponse,
@@ -260,6 +271,7 @@ def reauth_account(
     account = db.query(AccountDb).filter(AccountDb.id == account_id).first()
     if account is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Account not found")
+    was_disabled = account.status == AccountStatus.DISABLED
     rotation.normalize_expired_cooldown(account)
 
     try:
@@ -300,6 +312,8 @@ def reauth_account(
         notifications.enqueue_account_hard_limit(db, account, config.get_settings().FRONTEND_ORIGIN)
     else:
         notifications.enqueue_account_threshold(db, account, config.get_settings().FRONTEND_ORIGIN)
+    if was_disabled:
+        account.status = AccountStatus.DISABLED
     db.commit()
 
     logger.info(f"Re-authenticated account '{account.label}'")
