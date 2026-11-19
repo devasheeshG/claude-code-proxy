@@ -14,6 +14,17 @@ def pool_quota_metrics(accounts, now):
         account for account in accounts if account.status != AccountStatus.DISABLED and account.provider_health != ProviderHealth.REAUTH_REQUIRED
     ]
     usable_accounts = [account for account in accounts if rotation.is_usable(account, now)]
+    def authenticated(account) -> bool:
+        expiry = account.expires_at
+        if expiry.tzinfo is None:
+            expiry = expiry.replace(tzinfo=timezone.utc)
+        return (
+            account.status != AccountStatus.DISABLED
+            and account.provider_health != ProviderHealth.REAUTH_REQUIRED
+            and expiry > now
+        )
+
+    authenticated_accounts = sum(authenticated(account) for account in accounts)
 
     def average_window_pct(field: str) -> float:
         values = [getattr(account, field) for account in active_accounts if getattr(account, field) is not None]
@@ -80,6 +91,7 @@ def pool_quota_metrics(accounts, now):
         pool_remaining_pct = 0.0
 
     return {
+        "authenticated_accounts": authenticated_accounts,
         "active_accounts": active_accounts,
         "usable_accounts": usable_accounts,
         "five_hour_average_pct": five_hour_average_pct,
