@@ -11,6 +11,10 @@ from typing import Dict, Optional
 # Keys are matched as model-id prefixes (longest match wins), so dated/suffixed ids (e.g. "claude-haiku-4-5-20251001",
 # "claude-opus-4-8[1m]") resolve to the right row.
 PRICING: Dict[str, Dict[str, float]] = {
+    "claude-fable-5-2": {"input": 8.0, "output": 40.0, "cache_write_5m": 10.0, "cache_write_1h": 16.0, "cache_read": 0.2},
+    "claude-mythos-5-2": {"input": 8.0, "output": 40.0, "cache_write_5m": 10.0, "cache_write_1h": 16.0, "cache_read": 0.2},
+    "claude-sonnet-5-5": {"input": 2.0, "output": 10.0, "cache_write_5m": 2.5, "cache_write_1h": 4.0, "cache_read": 0.1},
+    "claude-haiku-5-5": {"input": 0.1, "output": 0.5, "cache_write_5m": 0.125, "cache_write_1h": 0.2, "cache_read": 0.01},
     "claude-fable-5-1": {"input": 10.0, "output": 50.0, "cache_write_5m": 12.5, "cache_write_1h": 20.0, "cache_read": 0.25},
     "claude-fable-5": {"input": 10.0, "output": 50.0, "cache_write_5m": 12.5, "cache_write_1h": 20.0, "cache_read": 1.0},
     "claude-opus-5-5": {"input": 4.0, "output": 20.0, "cache_write_5m": 5.0, "cache_write_1h": 8.0, "cache_read": 0.2},
@@ -24,6 +28,8 @@ PRICING: Dict[str, Dict[str, float]] = {
     "claude-sonnet-4-5": {"input": 3.0, "output": 15.0, "cache_write_5m": 3.75, "cache_write_1h": 6.0, "cache_read": 0.3},
     "claude-haiku-4-5": {"input": 1.0, "output": 5.0, "cache_write_5m": 1.25, "cache_write_1h": 2.0, "cache_read": 0.1},
 }
+
+HAIKU_5_5_LONG_CONTEXT_PRICING = {"input": 0.5, "output": 2.5, "cache_write_5m": 0.625, "cache_write_1h": 1.0, "cache_read": 0.05}
 
 _PER_TOKEN = 1_000_000.0
 
@@ -58,6 +64,11 @@ def cost_usd(
         return 0.0
 
     untracked_writes = max(cache_creation_input_tokens - cache_creation_5m_input_tokens - cache_creation_1h_input_tokens, 0)
+
+    # Prompt length includes cache hits and writes for Haiku 5.5 tier selection.
+    prompt_tokens = input_tokens + cache_read_input_tokens + cache_creation_5m_input_tokens + cache_creation_1h_input_tokens + untracked_writes
+    if model and model.startswith("claude-haiku-5-5") and prompt_tokens > 100_000:
+        rates = HAIKU_5_5_LONG_CONTEXT_PRICING
 
     tokens_cost = (
         input_tokens * rates["input"]

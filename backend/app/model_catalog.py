@@ -12,8 +12,11 @@ from app.config import get_settings
 DEFAULT_MODEL_IDS: tuple[str, ...] = (
     "claude-fable-5",
     "claude-fable-5-1",
+    "claude-fable-5-2",
     "claude-haiku-4-5",
     "claude-haiku-4-5-20251001",
+    "claude-haiku-5-5",
+    "claude-mythos-5-2",
     "claude-opus-4-6",
     "claude-opus-4-8",
     "claude-opus-5",
@@ -21,6 +24,7 @@ DEFAULT_MODEL_IDS: tuple[str, ...] = (
     "claude-sonnet-4-5",
     "claude-sonnet-4-6",
     "claude-sonnet-5",
+    "claude-sonnet-5-5",
 )
 
 # Backwards-compatible import for integrations that used the old constant.
