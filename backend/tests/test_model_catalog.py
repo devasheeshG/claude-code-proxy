@@ -20,12 +20,18 @@ def test_blank_model_allowlist_keeps_safe_defaults():
 
 def test_latest_opus_is_in_default_catalog():
     assert "claude-opus-5-5" in DEFAULT_MODEL_IDS
+    assert "claude-mythos-5" in DEFAULT_MODEL_IDS
+    assert "claude-mythos-5-1" in DEFAULT_MODEL_IDS
+    assert "claude-opus-4-5-20251101" in DEFAULT_MODEL_IDS
+    assert "claude-sonnet-4-5-20250929" in DEFAULT_MODEL_IDS
 
 
 @pytest.mark.parametrize(
     ("model", "rates"),
     [
         ("claude-fable-5-1", (10.0, 50.0, 12.5, 20.0, 0.25)),
+        ("claude-mythos-5-1", (10.0, 50.0, 12.5, 20.0, 0.25)),
+        ("claude-mythos-5", (10.0, 50.0, 12.5, 20.0, 1.0)),
         ("claude-opus-5", (5.0, 25.0, 6.25, 10.0, 0.5)),
         ("claude-opus-5-5", (4.0, 20.0, 5.0, 8.0, 0.2)),
         ("claude-sonnet-5", (2.0, 10.0, 2.5, 4.0, 0.2)),

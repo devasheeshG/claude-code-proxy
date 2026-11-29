@@ -9,7 +9,7 @@ import respx
 from app import config, pricing
 from app.model_catalog import DEFAULT_MODEL_IDS
 
-NEW_MODELS = ("claude-fable-5-2", "claude-mythos-5-2", "claude-sonnet-5-5", "claude-haiku-5-5")
+NEW_MODELS = ("claude-fable-5-2", "claude-mythos-5-2", "claude-mythos-5-1", "claude-mythos-5", "claude-sonnet-5-5", "claude-haiku-5-5")
 
 
 @pytest.mark.parametrize("model", NEW_MODELS)
@@ -48,6 +48,8 @@ def test_new_models_route_and_respect_user_policy(client, admin_headers, seed_ac
     [
         ("claude-fable-5-2", (8.0, 40.0, 10.0, 16.0, 0.2)),
         ("claude-mythos-5-2", (8.0, 40.0, 10.0, 16.0, 0.2)),
+        ("claude-mythos-5-1", (10.0, 50.0, 12.5, 20.0, 0.25)),
+        ("claude-mythos-5", (10.0, 50.0, 12.5, 20.0, 1.0)),
         ("claude-sonnet-5-5", (2.0, 10.0, 2.5, 4.0, 0.1)),
         ("claude-haiku-5-5", (0.1, 0.5, 0.125, 0.2, 0.01)),
     ],

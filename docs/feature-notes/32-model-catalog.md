@@ -23,3 +23,10 @@ Mythos 5.2 requires Anthropic verification/access. Listing it does not grant tha
 API-equivalent pricing includes the new cache rates and Haiku 5.5's higher rates when the entire prompt (including cache hits and writes) exceeds 100,000 tokens.
 
 Sources: [Claude models](https://platform.claude.com/docs/en/models/overview), [Mythos access](https://platform.claude.com/docs/en/models/mythos-5-2/overview), [pricing](https://platform.claude.com/docs/en/about-claude/pricing).
+
+
+## November 29, 2026 provider catalog audit
+
+The Claude catalog now includes Anthropic’s restricted Mythos 5 and Mythos 5.1 IDs, plus the dated IDs for Opus 4.5 and Sonnet 4.5 that Anthropic lists for compatibility. Mythos access remains controlled by Anthropic verification. The Codex catalog already contains the current OpenAI GPT-6.2 Astra, GPT-6.2 Sol, GPT-6.1 Terra, GPT-6.1 Sol, GPT-6 Luna, GPT-6 Astra, and GPT-6 Sol family.
+
+Sources: [Anthropic model overview](https://platform.claude.com/docs/en/models/overview), [Anthropic managed model IDs](https://platform.claude.com/docs/en/build-with-claude/claude-models-on-google-cloud/anthropic-managed), [OpenAI model catalog](https://developers.openai.com/api/docs/models/all).
