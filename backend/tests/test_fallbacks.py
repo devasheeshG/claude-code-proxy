@@ -126,6 +126,41 @@ def test_proxy_uses_fallback_only_when_subscription_pool_cannot_serve(client, ad
 
 
 @respx.mock
+def test_user_model_override_is_applied_before_api_fallback(client, admin_headers):
+    _create(client, admin_headers, monthly_spend_limit_usd=1.0)
+    created = client.post(
+        "/api/v1/users",
+        headers=admin_headers,
+        json={
+            "name": "fallback-model-override-user",
+            "fallback_enabled": True,
+            "model_overrides": {"claude-opus-5-5": "claude-sonnet-5-5"},
+        },
+    )
+    assert created.status_code == 201, created.text
+    user_id = created.json()["user"]["id"]
+    key_response = client.post(f"/api/v1/users/{user_id}/keys", headers=admin_headers, json={"label": "override-key"})
+    assert key_response.status_code == 201, key_response.text
+
+    route = respx.post("https://fallback.example/v1/messages").mock(
+        return_value=httpx.Response(
+            200,
+            json=_message(model="claude-sonnet-5-5"),
+            headers={"content-type": "application/json", "request-id": "fallback-override-request"},
+        )
+    )
+
+    response = client.post(
+        "/api/v1/messages",
+        headers={"Authorization": f"Bearer {key_response.json()['secret']}"},
+        json={"model": "claude-opus-5-5", "max_tokens": 8, "messages": []},
+    )
+
+    assert response.status_code == 200, response.text
+    assert json.loads(route.calls[0].request.content)["model"] == "claude-sonnet-5-5"
+
+
+@respx.mock
 def test_exhausted_fallback_spend_cap_prevents_more_requests(client, admin_headers, make_user):
     fallback = _create(client, admin_headers, monthly_spend_limit_usd=0.00001)
     route = respx.post("https://fallback.example/v1/messages").mock(
