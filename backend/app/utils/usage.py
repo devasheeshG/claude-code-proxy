@@ -279,6 +279,32 @@ def spend_usage(
     return total
 
 
+def record_cost_expr():
+    """Use the frozen cost, or apply Anthropic's rates per legacy request."""
+    record = UsageRecordDb
+    writes_5m = record.cache_creation_5m_input_tokens
+    writes_1h = record.cache_creation_1h_input_tokens
+    untracked = func.greatest(record.cache_creation_input_tokens - writes_5m - writes_1h, 0)
+    prompt = record.input_tokens + writes_5m + writes_1h + untracked - record.cache_creation_input_tokens
+
+    def at_rates(rates):
+        return (
+            (record.input_tokens - record.cache_creation_input_tokens - record.cache_read_input_tokens) * rates["input"]
+            + record.cache_read_input_tokens * rates["cache_read"]
+            + (writes_5m + untracked) * rates["cache_write_5m"]
+            + writes_1h * rates["cache_write_1h"]
+            + record.output_tokens * rates["output"]
+        ) / 1_000_000.0
+
+    rows = []
+    for model, rates in sorted(pricing.PRICING.items(), key=lambda item: len(item[0]), reverse=True):
+        price = at_rates(rates)
+        if model == "claude-haiku-5-5":
+            price = case((prompt > pricing.HAIKU_5_5_LONG_CONTEXT_THRESHOLD, at_rates(pricing.HAIKU_5_5_LONG_CONTEXT_PRICING)), else_=price)
+        rows.append((record.model.startswith(model), price))
+    return func.coalesce(record.billed_cost_usd, case(*rows, else_=0.0))
+
+
 def spend_usage_rollups(db: Session, group_column, group_ids) -> dict[uuid.UUID, tuple[float, float]]:
     """Return total/month-to-date spend for many owners in two bounded queries.
 
@@ -290,32 +316,7 @@ def spend_usage_rollups(db: Session, group_column, group_ids) -> dict[uuid.UUID,
     if not ids:
         return {}
     start = month_start()
-    # Price legacy rows in SQL as well as frozen rows. This keeps list latency
-    # constant even while old request history is still being backfilled.
-    sql_cost = case(
-        *[
-            (
-                UsageRecordDb.model.startswith(model),
-                (
-                    (UsageRecordDb.input_tokens - UsageRecordDb.cache_creation_input_tokens - UsageRecordDb.cache_read_input_tokens) * rates["input"]
-                    + UsageRecordDb.output_tokens * rates["output"]
-                    + UsageRecordDb.cache_read_input_tokens * rates["cache_read"]
-                    + UsageRecordDb.cache_creation_5m_input_tokens * rates["cache_write_5m"]
-                    + UsageRecordDb.cache_creation_1h_input_tokens * rates["cache_write_1h"]
-                    + (
-                        UsageRecordDb.cache_creation_input_tokens
-                        - UsageRecordDb.cache_creation_5m_input_tokens
-                        - UsageRecordDb.cache_creation_1h_input_tokens
-                    )
-                    * rates["cache_write_5m"]
-                )
-                / 1_000_000.0,
-            )
-            for model, rates in sorted(pricing.PRICING.items(), key=lambda item: len(item[0]), reverse=True)
-        ],
-        else_=0.0,
-    )
-    effective_cost = func.coalesce(UsageRecordDb.billed_cost_usd, sql_cost)
+    effective_cost = record_cost_expr()
     rows = (
         db.query(
             group_column,

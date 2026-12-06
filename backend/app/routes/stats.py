@@ -13,7 +13,6 @@ from fastapi import APIRouter, Depends
 from sqlalchemy import JSON, and_, cast, func, select
 from sqlalchemy.orm import Session
 
-from app import pricing
 from app.logger import get_logger
 from app.utils import security, usage
 from app.utils.models.api import (
@@ -116,45 +115,18 @@ def overview(
     requests = db.query(UsageRecordDb).filter(*clauses).count()
     average_tps_value = db.query(func.avg(UsageRecordDb.tokens_per_second)).filter(*clauses).scalar()
 
-    # Per-model token sums over the range -> 4-way breakdown + API-equivalent cost (priced per model).
-    rows = (
+    in_tok, out_tok, cached_in_tok, cost = (
         db.query(
-            UsageRecordDb.model,
-            UsageRecordDb.fallback_provider_id,
-            func.coalesce(func.sum(UsageRecordDb.input_tokens), 0),
-            func.coalesce(func.sum(UsageRecordDb.output_tokens), 0),
-            func.coalesce(func.sum(UsageRecordDb.cache_creation_input_tokens), 0),
+            usage.input_tokens_sum_expr(),
+            usage.output_tokens_sum_expr(),
             func.coalesce(func.sum(UsageRecordDb.cache_read_input_tokens), 0),
-            func.coalesce(func.sum(UsageRecordDb.cache_creation_5m_input_tokens), 0),
-            func.coalesce(func.sum(UsageRecordDb.cache_creation_1h_input_tokens), 0),
-            func.coalesce(func.sum(UsageRecordDb.billed_cost_usd), 0.0),
-            func.count(UsageRecordDb.id),
-            func.count(UsageRecordDb.billed_cost_usd),
+            func.coalesce(func.sum(usage.record_cost_expr()), 0.0),
         )
         .filter(*clauses)
-        .group_by(UsageRecordDb.model, UsageRecordDb.fallback_provider_id)
-        .all()
+        .one()
     )
-
-    in_tok = out_tok = cached_in_tok = 0
-    cost = 0.0
-    for model, _fallback_provider_id, mi, mo, mcw, mcr, m5m, m1h, billed_cost, row_count, frozen_count in rows:
-        mi, mo, mcw, mcr, m5m, m1h = int(mi), int(mo), int(mcw), int(mcr), int(m5m), int(m1h)
-        in_tok += mi  # already includes cache tokens (recorded that way)
-        out_tok += mo
-        cached_in_tok += max(0, mcr)
-        if frozen_count == row_count:
-            cost += float(billed_cost or 0.0)
-        else:
-            cost += pricing.cost_usd(
-                model=model,
-                input_tokens=mi - mcw - mcr,  # strip cache portions — they're priced at their own rates below
-                output_tokens=mo,
-                cache_read_input_tokens=mcr,
-                cache_creation_5m_input_tokens=m5m,
-                cache_creation_1h_input_tokens=m1h,
-                cache_creation_input_tokens=mcw,
-            )
+    in_tok, out_tok, cached_in_tok = int(in_tok or 0), int(out_tok or 0), int(cached_in_tok or 0)
+    cost = float(cost or 0.0)
 
     accounts = db.query(AccountDb).all()
     quota = pool_quota_metrics(accounts, now)

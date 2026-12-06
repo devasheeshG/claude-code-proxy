@@ -1246,3 +1246,29 @@ def test_stats_range_filter(client, admin_headers, seed_account, make_user):
     # An explicit end without a start means all time and includes the earliest request.
     all_time = get("/api/v1/stats/activity", end=future)
     assert sum(point["requests"] for point in all_time["points"]) == 1
+
+
+@respx.mock
+def test_overview_prices_each_haiku_request_at_its_own_context_tier(client, admin_headers, seed_account, make_user):
+    from app.utils.postgres import UsageRecordDb
+    from app.utils.postgres.base import SessionFactory
+
+    seed_account("haiku-account")
+    headers = {"Authorization": f"Bearer {make_user('haiku-pricing')}"}
+    model = "claude-haiku-5-5"
+    respx.post(ANTHROPIC_MESSAGES).mock(
+        side_effect=[
+            httpx.Response(200, json={"model": model, "usage": {"input_tokens": 90_000, "output_tokens": 2_000}}),
+            httpx.Response(200, json={"model": model, "usage": {"input_tokens": 90_000, "output_tokens": 2_000}}),
+            httpx.Response(200, json={"model": model, "usage": {"input_tokens": 30_000, "cache_read_input_tokens": 90_000, "output_tokens": 2000}}),
+        ]
+    )
+    for _ in range(3):
+        assert client.post("/api/v1/messages", headers=headers, json={"model": model, "messages": []}).status_code == 200
+
+    # Include a legacy row with no stored estimate in the same dashboard total.
+    with SessionFactory.begin() as db:
+        db.query(UsageRecordDb).filter(UsageRecordDb.input_tokens == 120_000).one().billed_cost_usd = None
+
+    overview = client.get("/api/v1/stats/overview", headers=admin_headers).json()
+    assert overview["api_equivalent_cost_usd"] == 0.04

@@ -31,6 +31,7 @@ PRICING: Dict[str, Dict[str, float]] = {
     "claude-haiku-4-5": {"input": 1.0, "output": 5.0, "cache_write_5m": 1.25, "cache_write_1h": 2.0, "cache_read": 0.1},
 }
 
+HAIKU_5_5_LONG_CONTEXT_THRESHOLD = 100_000
 HAIKU_5_5_LONG_CONTEXT_PRICING = {"input": 0.5, "output": 2.5, "cache_write_5m": 0.625, "cache_write_1h": 1.0, "cache_read": 0.05}
 
 _PER_TOKEN = 1_000_000.0
@@ -69,7 +70,7 @@ def cost_usd(
 
     # Prompt length includes cache hits and writes for Haiku 5.5 tier selection.
     prompt_tokens = input_tokens + cache_read_input_tokens + cache_creation_5m_input_tokens + cache_creation_1h_input_tokens + untracked_writes
-    if model and model.startswith("claude-haiku-5-5") and prompt_tokens > 100_000:
+    if model and model.startswith("claude-haiku-5-5") and prompt_tokens > HAIKU_5_5_LONG_CONTEXT_THRESHOLD:
         rates = HAIKU_5_5_LONG_CONTEXT_PRICING
 
     tokens_cost = (
