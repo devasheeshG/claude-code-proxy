@@ -841,31 +841,38 @@ async def proxy_messages(
     chosen_id = None
     chosen_fallback_id = None
 
-    # Priority routing always walks the whole pool before declaring exhaustion.
-    max_attempts = db.query(AccountDb).count()
-    pool_wait_deadline = asyncio.get_running_loop().time() + max(0, settings.POOL_WAIT_TIMEOUT_SECONDS)
-    pool_wait_slots = max(0, int(settings.POOL_WAIT_TIMEOUT_SECONDS / max(settings.POOL_WAIT_POLL_INTERVAL_SECONDS, 0.1))) + 1
+    pool_wait_deadline = None
 
-    # Account selection with transparent failover on rate limits.
-    for _ in range(max_attempts + pool_wait_slots):
+    def start_pool_wait() -> None:
+        nonlocal pool_wait_deadline
+        if pool_wait_deadline is None:
+            pool_wait_deadline = asyncio.get_running_loop().time() + max(0, settings.POOL_WAIT_TIMEOUT_SECONDS)
+
+    # Walk the pool again after each poll until a slot frees or the wait expires.
+    while True:
         account = rotation.select_account(db, user, exclude_ids)
         if account is None:
-            # Give cooldown and quota-refresh workers time to return an account
-            # before exposing a temporary pool failure to the client.
-            now_monotonic = asyncio.get_running_loop().time()
+            start_pool_wait()
+            remaining = pool_wait_deadline - asyncio.get_running_loop().time()
+            if remaining <= 0:
+                break
             recoverable = (
                 db.query(AccountDb)
                 .filter(
                     AccountDb.status != AccountStatus.DISABLED,
                     AccountDb.provider_health != ProviderHealth.REAUTH_REQUIRED,
                 )
-                .count()
-                > 0
+                .first()
             )
-            if not recoverable or now_monotonic >= pool_wait_deadline:
+            if recoverable is None:
                 break
-            await asyncio.sleep(min(settings.POOL_WAIT_POLL_INTERVAL_SECONDS, pool_wait_deadline - now_monotonic))
-            db.expire_all()
+            if await request.is_disconnected():
+                raise HTTPException(status_code=499, detail="Client disconnected while waiting for pool capacity.")
+            # Release the transaction and preserve the request reservation while waiting.
+            db.commit()
+            await asyncio.sleep(min(max(0.01, settings.POOL_WAIT_POLL_INTERVAL_SECONDS), remaining))
+            if await request.is_disconnected():
+                raise HTTPException(status_code=499, detail="Client disconnected while waiting for pool capacity.")
             exclude_ids.clear()
             continue
         _emit_event(
@@ -910,6 +917,7 @@ async def proxy_messages(
                     exclude_ids.add(account.id)
                     continue
         except account_limiter.AccountBusy:
+            start_pool_wait()
             logger.info("Pooled account %s is at its in-flight request ceiling; trying the next account", account.label)
             exclude_ids.add(account.id)
             _emit_event(
@@ -922,12 +930,14 @@ async def proxy_messages(
             )
             continue
         except egress.EgressUnavailable:
+            start_pool_wait()
             logger.info("No egress capacity is available for pooled account %s; trying the next account", account.label)
             if connection is not None:
                 await connection.aclose()
             exclude_ids.add(account.id)
             continue
         except Exception as exc:  # noqa: BLE001
+            start_pool_wait()
             if connection is not None:
                 await connection.aclose()
             provider_health.persist_failure(db, account.id, exc)
@@ -936,6 +946,7 @@ async def proxy_messages(
             continue
 
         if await _is_capacity_unavailable(candidate):
+            start_pool_wait()
             _emit_event(
                 request,
                 "account.capacity",
@@ -971,6 +982,7 @@ async def proxy_messages(
             or candidate.extensions.get("proxy_pre_output_failure", False)
             or candidate.status_code >= 500
         ):
+            start_pool_wait()
             await candidate.aclose()
             transient_seconds = max(1, min(settings.TRANSIENT_UPSTREAM_COOLDOWN_SECONDS, account.cooldown_seconds))
             rotation.mark_cooldown(db, account, transient_seconds)
@@ -1045,6 +1057,8 @@ async def proxy_messages(
             )
             if fallback is None:
                 break
+            if await request.is_disconnected():
+                raise HTTPException(status_code=499, detail="Client disconnected before API fallback.")
             _emit_event(request, "fallback.attempt", user_id=user_id, api_key_id=api_key_id, fallback_provider_id=fallback.id)
             fallback_url = anthropic_fallbacks.endpoint(fallback, upstream_path)
             if request.url.query:

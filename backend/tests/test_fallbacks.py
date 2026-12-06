@@ -1,11 +1,15 @@
 """CRUD, secret handling, spend caps, and routing tests for Anthropic-compatible fallbacks."""
 
+import asyncio
 import json
+from threading import Timer
 
 import httpx
+import pytest
 import respx
 
-from app.utils import anthropic_fallbacks, crypto
+from app.routes import proxy
+from app.utils import account_limiter, anthropic_fallbacks, crypto
 from app.utils.postgres import AnthropicFallbackDb, UsageRecordDb
 from app.utils.postgres.base import SessionFactory
 
@@ -123,6 +127,70 @@ def test_proxy_uses_fallback_only_when_subscription_pool_cannot_serve(client, ad
         assert str(record.fallback_provider_id) == fallback["id"]
         assert record.account_id is None
         assert record.billed_cost_usd > 0
+
+
+@pytest.mark.respx(assert_all_called=False)
+def test_pool_wait_starts_after_delayed_pre_output_error(client, admin_headers, make_user, seed_account, monkeypatch, respx_mock):
+    _create(client, admin_headers)
+    seed_account("stream-error")
+    waiting_account = seed_account("busy-account")
+    key = make_user("pool-wait-user", fallback_enabled=True)
+    monkeypatch.setattr(proxy.settings, "POOL_WAIT_TIMEOUT_SECONDS", 0.5)
+    monkeypatch.setattr(proxy.settings, "POOL_WAIT_POLL_INTERVAL_SECONDS", 0.04)
+    monkeypatch.setattr(proxy.settings, "MAX_CONCURRENT_REQUESTS_PER_ACCOUNT", 1)
+    monkeypatch.setattr(proxy.settings, "TRANSIENT_UPSTREAM_COOLDOWN_SECONDS", 5)
+    lease = account_limiter.try_acquire(waiting_account, 1)
+    release_slot = Timer(0.15, lease.release)
+
+    class ErrorStream(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            await asyncio.sleep(0.6)
+            release_slot.start()
+            yield b'event: error\ndata: {"type":"error","error":{"type":"api_error","message":"Try again"}}\n\n'
+
+    pool = respx_mock.post("https://api.anthropic.com/v1/messages").mock(
+        side_effect=[
+            httpx.Response(200, headers={"content-type": "text/event-stream"}, stream=ErrorStream()),
+            httpx.Response(200, json=_message()),
+        ],
+    )
+    fallback = respx_mock.post("https://fallback.example/v1/messages").mock(return_value=httpx.Response(200, json=_message()))
+    try:
+        response = client.post(
+            "/api/v1/messages",
+            headers={"Authorization": f"Bearer {key}"},
+            json={"model": "claude-haiku-4-5", "messages": [{"role": "user", "content": "Reply OK"}], "max_tokens": 8, "stream": True},
+        )
+    finally:
+        if release_slot.ident is not None:
+            release_slot.join()
+        lease.release()
+
+    assert response.status_code == 200, response.text
+    assert pool.call_count == 2
+    assert fallback.call_count == 0
+    with SessionFactory() as db:
+        assert db.query(UsageRecordDb).one().account_id == waiting_account
+
+
+@pytest.mark.respx(assert_all_called=False)
+def test_disconnected_client_does_not_start_fallback(client, admin_headers, make_user, monkeypatch, respx_mock):
+    _create(client, admin_headers)
+    key = make_user("disconnected-user", fallback_enabled=True)
+
+    async def disconnected(_request):
+        return True
+
+    monkeypatch.setattr(proxy.Request, "is_disconnected", disconnected)
+    fallback = respx_mock.post("https://fallback.example/v1/messages").mock(return_value=httpx.Response(200, json=_message()))
+    response = client.post(
+        "/api/v1/messages",
+        headers={"Authorization": f"Bearer {key}"},
+        json={"model": "claude-haiku-4-5", "messages": [{"role": "user", "content": "Reply OK"}], "max_tokens": 8},
+    )
+
+    assert response.status_code == 499
+    assert fallback.call_count == 0
 
 
 @respx.mock
