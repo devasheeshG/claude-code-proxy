@@ -29,4 +29,6 @@ Sources: [Claude models](https://platform.claude.com/docs/en/models/overview), [
 
 The Claude catalog now includes Anthropic’s restricted Mythos 5 and Mythos 5.1 IDs, plus the dated IDs for Opus 4.5 and Sonnet 4.5 that Anthropic lists for compatibility. Mythos access remains controlled by Anthropic verification. The Codex catalog already contains the current OpenAI GPT-6.2 Astra, GPT-6.2 Sol, GPT-6.1 Terra, GPT-6.1 Sol, GPT-6 Luna, GPT-6 Astra, and GPT-6 Sol family.
 
+Claude spend is priced per request. Haiku 5.5 uses its over-100K prompt tier per request, while other current Claude models include the full 1M context at their standard rates.
+
 Sources: [Anthropic model overview](https://platform.claude.com/docs/en/models/overview), [Anthropic managed model IDs](https://platform.claude.com/docs/en/build-with-claude/claude-models-on-google-cloud/anthropic-managed), [OpenAI model catalog](https://developers.openai.com/api/docs/models/all).

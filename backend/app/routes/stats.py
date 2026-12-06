@@ -128,6 +128,8 @@ def overview(
             func.coalesce(func.sum(UsageRecordDb.cache_creation_5m_input_tokens), 0),
             func.coalesce(func.sum(UsageRecordDb.cache_creation_1h_input_tokens), 0),
             func.coalesce(func.sum(UsageRecordDb.billed_cost_usd), 0.0),
+            func.count(UsageRecordDb.id),
+            func.count(UsageRecordDb.billed_cost_usd),
         )
         .filter(*clauses)
         .group_by(UsageRecordDb.model, UsageRecordDb.fallback_provider_id)
@@ -136,12 +138,12 @@ def overview(
 
     in_tok = out_tok = cached_in_tok = 0
     cost = 0.0
-    for model, fallback_provider_id, mi, mo, mcw, mcr, m5m, m1h, billed_cost in rows:
+    for model, _fallback_provider_id, mi, mo, mcw, mcr, m5m, m1h, billed_cost, row_count, frozen_count in rows:
         mi, mo, mcw, mcr, m5m, m1h = int(mi), int(mo), int(mcw), int(mcr), int(m5m), int(m1h)
         in_tok += mi  # already includes cache tokens (recorded that way)
         out_tok += mo
         cached_in_tok += max(0, mcr)
-        if fallback_provider_id is not None:
+        if frozen_count == row_count:
             cost += float(billed_cost or 0.0)
         else:
             cost += pricing.cost_usd(
