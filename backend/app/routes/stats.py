@@ -91,7 +91,7 @@ def _request_outcome_rows(db: Session, rng: TimeRange, start: datetime, end: dat
     # Use the same latest-outcome ordering as Events. A later success
     # supersedes an earlier failure. An initial streaming 200 can be pending.
     outcome = (
-        select(event.request_id, event.event_type, event.status_code, event.metadata_json, event.account_id)
+        select(event.request_id, event.event_type, event.status_code, event.metadata_json, event.account_id, event.fallback_provider_id)
         .join(starts, starts.c.request_id == event.request_id)
         .where(event.created_at >= start, event.event_type.in_(REQUEST_OUTCOME_EVENTS))
         .distinct(event.request_id)
@@ -116,7 +116,7 @@ def _request_outcome_rows(db: Session, rng: TimeRange, start: datetime, end: dat
         )
     )
     pool_succeeded = (result == "succeeded") & outcome.c.account_id.is_not(None)
-    pool_failed = left_pool & ~pool_succeeded
+    pool_failed = (left_pool | outcome.c.fallback_provider_id.is_not(None)) & ~pool_succeeded
     bucket = func.date_trunc(granularity, starts.c.created_at)
     return db.execute(
         select(
