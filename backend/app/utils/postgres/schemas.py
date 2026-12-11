@@ -306,7 +306,8 @@ class UsageRecordDb(DatabaseBase):
     request_id = Column(VARCHAR, nullable=True)
     billed_cost_usd = Column(Float, nullable=True)
     duration_ms = Column(Float, nullable=True)
-    first_token_ms = Column(Float, nullable=True)
+    first_token_ms = Column(Float, nullable=True)  # Legacy request-arrival timing.
+    stream_first_token_ms = Column(Float, nullable=True)
     tokens_per_second = Column(Float, nullable=True)
     usage_reported = Column(Boolean, nullable=True)
     created_at = Column(DateTime(timezone=True), nullable=False)

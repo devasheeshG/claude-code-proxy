@@ -548,7 +548,7 @@ def _record_usage_safe(
     fallback_provider_id: Optional[uuid.UUID] = None,
     duration_ms: Optional[float] = None,
     *,
-    first_token_ms: Optional[float] = None,
+    stream_first_token_ms: Optional[float] = None,
 ) -> None:
     """Record usage in its own short-lived session; usage accounting must never break the proxied response."""
     try:
@@ -563,7 +563,7 @@ def _record_usage_safe(
                 request_id,
                 fallback_provider_id,
                 duration_ms,
-                first_token_ms=first_token_ms,
+                stream_first_token_ms=stream_first_token_ms,
             )
     except Exception:  # noqa: BLE001
         logger.exception("Failed to record proxied token usage")
@@ -1276,10 +1276,10 @@ async def proxy_messages(
         )
 
     # Streaming SSE: pass through while capturing usage.
-    accumulator = usage.StreamUsageAccumulator(reasoning_level=request_reasoning, started_at=request.state.proxy_started_at)
     status_code = resp.status_code
 
     async def stream_body():
+        accumulator = usage.StreamUsageAccumulator(reasoning_level=request_reasoning, started_at=time.perf_counter())
         try:
             async for chunk in _iter_sanitized_sse(resp, usage_accumulator=accumulator):
                 accumulator.observe_output(chunk)
@@ -1307,7 +1307,7 @@ async def proxy_messages(
                 request_id,
                 chosen_fallback_id,
                 _request_duration_ms(request),
-                first_token_ms=accumulator.first_token_ms,
+                stream_first_token_ms=accumulator.first_token_ms,
             )
 
             with anyio.CancelScope(shield=True):

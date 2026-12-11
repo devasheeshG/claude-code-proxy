@@ -328,7 +328,7 @@ def test_proxy_streaming_relays_and_records(client, admin_headers, seed_account,
 
     with SessionFactory() as db:
         row = db.query(UsageRecordDb).one()
-        assert 0 < row.first_token_ms <= row.duration_ms
+        assert 0 <= row.stream_first_token_ms <= row.duration_ms
 
 
 @respx.mock

@@ -183,7 +183,7 @@ def record_usage(
     fallback_provider_id: Optional[uuid.UUID] = None,
     duration_ms: Optional[float] = None,
     *,
-    first_token_ms: Optional[float] = None,
+    stream_first_token_ms: Optional[float] = None,
 ) -> None:
     """Persist a single usage record and bump the user's and key's last-used time."""
     now = datetime.now(timezone.utc)
@@ -215,7 +215,7 @@ def record_usage(
             cache_creation_input_tokens=usage.cache_creation_input_tokens,
         ),
         duration_ms=duration_ms,
-        first_token_ms=first_token_ms,
+        stream_first_token_ms=stream_first_token_ms,
         usage_reported=usage.usage_reported
         or bool(usage.input_tokens or usage.output_tokens or usage.cache_read_input_tokens or usage.cache_creation_input_tokens),
         tokens_per_second=(usage.output_tokens / (duration_ms / 1000.0) if duration_ms and duration_ms > 0 and usage.output_tokens > 0 else None),
