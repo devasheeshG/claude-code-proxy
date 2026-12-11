@@ -21,6 +21,7 @@ def test_sync_canonical_schema_adds_rotation_threshold_and_fallback_columns():
         connection.execute(text("ALTER TABLE accounts DROP COLUMN authenticated_override"))
         connection.execute(text("ALTER TABLE usage_records DROP COLUMN fallback_provider_id"))
         connection.execute(text("ALTER TABLE usage_records DROP COLUMN billed_cost_usd"))
+        connection.execute(text("ALTER TABLE usage_records DROP COLUMN first_token_ms"))
         for column_name in user_additions:
             connection.execute(text(f"ALTER TABLE users DROP COLUMN {column_name}"))
         connection.execute(text("DROP TABLE anthropic_fallbacks"))
@@ -32,5 +33,5 @@ def test_sync_canonical_schema_adds_rotation_threshold_and_fallback_columns():
     assert additive_columns <= account_columns
     usage_columns = {column["name"] for column in inspect(engine).get_columns("usage_records")}
     assert inspect(engine).has_table("anthropic_fallbacks")
-    assert {"fallback_provider_id", "billed_cost_usd"} <= usage_columns
+    assert {"fallback_provider_id", "billed_cost_usd", "first_token_ms"} <= usage_columns
     assert user_additions <= {column["name"] for column in inspect(engine).get_columns("users")}

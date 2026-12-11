@@ -288,11 +288,16 @@ def test_proxy_nonstreaming_records_usage(client, admin_headers, seed_account, m
 
 @respx.mock
 def test_proxy_streaming_relays_and_records(client, admin_headers, seed_account, make_user):
+    from app.utils.postgres import UsageRecordDb
+    from app.utils.postgres.base import SessionFactory
+
     seed_account("a1")
     key = make_user("carol")
 
     sse = (
         'data: {"type":"message_start","message":{"model":"claude-sonnet-4-6","usage":{"input_tokens":20,"cache_read_input_tokens":3}}}\n\n'
+        'data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"Reason"}}\n\n'
+        'data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"Answer"}}\n\n'
         'data: {"type":"message_delta","usage":{"output_tokens":42}}\n\n'
         "data: [DONE]\n\n"
     )
@@ -320,6 +325,10 @@ def test_proxy_streaming_relays_and_records(client, admin_headers, seed_account,
     assert record["output_tokens"] == 42
     assert record["reasoning_level"] == "high"
     assert record["model"] == "claude-sonnet-4-6"
+
+    with SessionFactory() as db:
+        row = db.query(UsageRecordDb).one()
+        assert 0 < row.first_token_ms <= row.duration_ms
 
 
 @respx.mock

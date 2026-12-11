@@ -2,6 +2,7 @@
 # Description: Usage capture from SSE/JSON responses and the per-user token ledger.
 
 import json
+import time
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -59,8 +60,10 @@ def _cache_ttl_buckets(u: Mapping) -> Tuple[int, int]:
 class StreamUsageAccumulator:
     """Incrementally parses SSE bytes to extract token usage without buffering the whole response."""
 
-    def __init__(self, reasoning_level: Optional[str] = None) -> None:
+    def __init__(self, reasoning_level: Optional[str] = None, *, started_at: Optional[float] = None) -> None:
         self._buffer = ""
+        self._started_at = started_at
+        self.first_token_ms: Optional[float] = None
         self.usage = Usage(reasoning_level=reasoning_level)
         self.completed = False
         self.failed = False
@@ -84,6 +87,8 @@ class StreamUsageAccumulator:
         except json.JSONDecodeError:
             return
 
+        if not isinstance(obj, Mapping):
+            return
         event_type = obj.get("type")
         self.completed |= event_type == "message_stop"
         self.failed |= event_type == "error"
@@ -93,6 +98,23 @@ class StreamUsageAccumulator:
             self._absorb_usage(message.get("usage", {}), is_start=True)
         elif event_type == "message_delta":
             self._absorb_usage(obj.get("usage", {}), is_start=False)
+
+    def observe_output(self, frame: bytes) -> None:
+        """Record timing only for the first text delta forwarded to the client."""
+        if self.first_token_ms is not None or self._started_at is None:
+            return
+        data = b"\n".join(line[5:].lstrip() for line in frame.splitlines() if line.startswith(b"data:"))
+        try:
+            event = json.loads(data)
+        except (ValueError, UnicodeDecodeError):
+            return
+        if not isinstance(event, Mapping) or event.get("type") != "content_block_delta":
+            return
+        delta = event.get("delta")
+        if isinstance(delta, Mapping) and delta.get("type") == "text_delta":
+            value = delta.get("text")
+            if isinstance(value, str) and value:
+                self.first_token_ms = round(max(0.0, time.perf_counter() - self._started_at) * 1000, 3)
 
     def _absorb_usage(self, u: Mapping, is_start: bool) -> None:
         if not isinstance(u, Mapping):
@@ -160,6 +182,8 @@ def record_usage(
     request_id: Optional[str],
     fallback_provider_id: Optional[uuid.UUID] = None,
     duration_ms: Optional[float] = None,
+    *,
+    first_token_ms: Optional[float] = None,
 ) -> None:
     """Persist a single usage record and bump the user's and key's last-used time."""
     now = datetime.now(timezone.utc)
@@ -191,6 +215,7 @@ def record_usage(
             cache_creation_input_tokens=usage.cache_creation_input_tokens,
         ),
         duration_ms=duration_ms,
+        first_token_ms=first_token_ms,
         usage_reported=usage.usage_reported
         or bool(usage.input_tokens or usage.output_tokens or usage.cache_read_input_tokens or usage.cache_creation_input_tokens),
         tokens_per_second=(usage.output_tokens / (duration_ms / 1000.0) if duration_ms and duration_ms > 0 and usage.output_tokens > 0 else None),
