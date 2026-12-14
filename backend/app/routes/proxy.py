@@ -37,6 +37,7 @@ from app.utils import (
     usage,
     warmup,
 )
+from app.utils.fallback_model_policy import user_allows_fallback
 from app.utils.models.api import AccountStatus, ProviderHealth
 from app.utils.postgres import AccountDb, AnthropicFallbackDb, ApiKeyDb, ProxyEventDb, UserDb, get_db, get_db_cm
 from app.utils.thinking import thinking_level_from_request
@@ -1051,7 +1052,7 @@ async def proxy_messages(
     # only after every eligible subscription account has failed or exhausted.
     if resp is None:
         fallback_excluded: set[uuid.UUID] = set()
-        max_fallback_attempts = db.query(AnthropicFallbackDb).count() if user.fallback_enabled else 0
+        max_fallback_attempts = db.query(AnthropicFallbackDb).count() if user_allows_fallback(user, request_model) else 0
         for _ in range(max_fallback_attempts):
             fallback = anthropic_fallbacks.select_provider(
                 db,

@@ -4,6 +4,7 @@ import json
 
 POLICY_COLUMNS = {
     "fallback_enabled": "fallback_enabled",
+    "fallback_model_policy": "fallback_model_policy_json",
     "allowed_models": "allowed_models_json",
     "allowed_thinking_levels": "allowed_thinking_levels",
     "allowed_thinking_modes": "allowed_thinking_modes_json",

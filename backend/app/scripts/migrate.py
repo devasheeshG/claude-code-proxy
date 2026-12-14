@@ -116,6 +116,7 @@ def sync_canonical_schema() -> None:
         user_additions = {
             "priority": "INTEGER NOT NULL DEFAULT 1",
             "fallback_enabled": "BOOLEAN NOT NULL DEFAULT FALSE",
+            "fallback_model_policy_json": "TEXT",
             "lifetime_token_budget": "BIGINT",
             "monthly_spend_budget_usd": "DOUBLE PRECISION",
             "lifetime_spend_budget_usd": "DOUBLE PRECISION",
@@ -137,6 +138,8 @@ def sync_canonical_schema() -> None:
                 connection.execute(text(f"ALTER TABLE users ADD COLUMN {column_name} {column_type}"))
         PresetDb.__table__.create(connection, checkfirst=True)
         preset_columns_existing = {column["name"] for column in inspect(connection).get_columns("presets")}
+        if "fallback_model_policy_json" not in preset_columns_existing:
+            connection.execute(text("ALTER TABLE presets ADD COLUMN IF NOT EXISTS fallback_model_policy_json TEXT"))
         needs_fallback_policy_backfill = "fallback_enabled" not in preset_columns_existing
         if needs_fallback_policy_backfill:
             connection.execute(text("ALTER TABLE presets ADD COLUMN fallback_enabled BOOLEAN NOT NULL DEFAULT FALSE"))
@@ -225,6 +228,8 @@ def sync_canonical_schema() -> None:
         # Reconcile fallback routing additions without inventing a second
         # migration history.
         AnthropicFallbackDb.__table__.create(connection, checkfirst=True)
+        if "fallback_model_policy_json" not in {column["name"] for column in inspect(connection).get_columns("anthropic_fallbacks")}:
+            connection.execute(text("ALTER TABLE anthropic_fallbacks ADD COLUMN IF NOT EXISTS fallback_model_policy_json TEXT"))
         inspector = inspect(connection)
         fallback_columns = {column["name"] for column in inspector.get_columns("anthropic_fallbacks")}
         if "egress_target_id" not in fallback_columns:

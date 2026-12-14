@@ -283,3 +283,41 @@ def test_fallback_health_check_refreshes_models_without_exposing_key(client, adm
     assert result["model_count"] == 1
     assert "sk-ant-test-secret-value" not in response.text
     assert route.calls[0].request.headers["x-api-key"] == "sk-ant-test-secret-value"
+
+
+@pytest.mark.parametrize("block", ["neither", "provider", "user", "empty"])
+@pytest.mark.respx(assert_all_called=False)
+def test_fallback_model_policy_uses_effective_model(client, admin_headers, respx_mock, block):
+    effective, requested = "claude-haiku-4-5", "claude-sonnet-4-6"
+    provider_policy = {"allowed_models": [effective], "denied_models": [effective] if block == "provider" else []}
+    provider = _create(client, admin_headers, fallback_model_policy={"allowed_models": []})
+    updated = client.put(f"/api/v1/fallbacks/{provider['id']}", headers=admin_headers, json={"fallback_model_policy": provider_policy})
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["fallback"]["fallback_model_policy"] == provider_policy
+    user_policy = {
+        "allowed_models": [] if block == "empty" else [effective.upper(), effective],
+        "denied_models": [effective] if block == "user" else [],
+    }
+    created = client.post(
+        "/api/v1/users",
+        headers=admin_headers,
+        json={
+            "name": "restricted-fallback",
+            "fallback_enabled": True,
+            "fallback_model_policy": user_policy,
+            "model_overrides": {requested: effective},
+        },
+    )
+    assert created.status_code == 201, created.text
+    user = created.json()["user"]
+    assert user["fallback_model_policy"]["allowed_models"] == ([] if block == "empty" else [effective])
+    issued = client.post(f"/api/v1/users/{user['id']}/keys", headers=admin_headers, json={"label": "routing"})
+    headers = {"Authorization": "Bearer " + issued.json()["secret"]}
+    route = respx_mock.post("https://fallback.example/v1/messages").mock(return_value=httpx.Response(200, json=_message()))
+    response = client.post("/api/v1/messages", headers=headers, json={"model": requested, "messages": [], "max_tokens": 8})
+    if block == "neither":
+        assert response.status_code == 200, response.text
+        assert json.loads(route.calls[0].request.content)["model"] == effective
+    else:
+        assert response.status_code == 503, response.text
+        assert route.call_count == 0

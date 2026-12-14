@@ -3,6 +3,10 @@
 import { useState } from "react";
 import { Plus, SlidersHorizontal, Trash2 } from "lucide-react";
 import { api } from "@/lib/api";
+import {
+    DEFAULT_FALLBACK_MODEL_POLICY,
+    FallbackModelPolicyEditor,
+} from "@/components/FallbackModelPolicyEditor";
 import { Preset, ThinkingLevel, ThinkingMode, THINKING_LEVELS } from "@/lib/types";
 import { Button, Field, Modal, SelectMenu, TextInput } from "@/components/ui";
 
@@ -262,6 +266,9 @@ function PresetModal({
 }) {
     const [name, setName] = useState(preset?.name ?? "");
     const [fallbackEnabled, setFallbackEnabled] = useState(preset?.fallback_enabled ?? false);
+    const [fallbackModelPolicy, setFallbackModelPolicy] = useState(
+        preset?.fallback_model_policy ?? DEFAULT_FALLBACK_MODEL_POLICY,
+    );
     const [allModels, setAllModels] = useState(preset?.allowed_models === null || !preset);
     const [allowedModels, setAllowedModels] = useState<string[]>(preset?.allowed_models ?? []);
     const [levels, setLevels] = useState<ThinkingLevel[]>(
@@ -294,6 +301,7 @@ function PresetModal({
             const payload = {
                 name: name.trim(),
                 fallback_enabled: fallbackEnabled,
+                fallback_model_policy: fallbackModelPolicy,
                 allowed_models: allModels ? null : allowedModels,
                 allowed_thinking_levels: levels,
                 allowed_thinking_modes: modes,
@@ -333,6 +341,13 @@ function PresetModal({
                     />
                     Allow API fallback providers
                 </label>
+                {fallbackEnabled && (
+                    <FallbackModelPolicyEditor
+                        value={fallbackModelPolicy}
+                        onChange={setFallbackModelPolicy}
+                        models={models}
+                    />
+                )}
                 <Field label="Preset name">
                     <TextInput
                         value={name}

@@ -10,6 +10,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.utils import presets, request_policy, security
+from app.utils.fallback_model_policy import FallbackModelPolicy, read_policy
 from app.utils.models.api.users import _normalize_model_matrix, _normalize_model_overrides, _normalize_model_values
 from app.utils.postgres import PresetDb, UserDb, get_db
 from app.utils.thinking import THINKING_LEVELS
@@ -20,6 +21,7 @@ THINKING_MODES = ("disabled", "enabled", "adaptive")
 
 class PresetPayload(BaseModel):
     fallback_enabled: bool = False
+    fallback_model_policy: FallbackModelPolicy | None = None
     name: str = Field(min_length=1, max_length=120)
     allowed_models: list[str] | None = Field(default=None, min_length=1)
     allowed_thinking_levels: list[str] = Field(default_factory=lambda: list(THINKING_LEVELS), min_length=1)
@@ -75,6 +77,7 @@ def _data(row):
         "id": row.id,
         "name": row.name,
         "fallback_enabled": bool(row.fallback_enabled),
+        "fallback_model_policy": read_policy(row.fallback_model_policy_json).model_dump(),
         "allowed_models": json.loads(row.allowed_models_json) if row.allowed_models_json else None,
         "allowed_thinking_levels": row.allowed_thinking_levels,
         "allowed_thinking_modes": json.loads(row.allowed_thinking_modes_json),
@@ -87,6 +90,8 @@ def _data(row):
 def _write(row, payload):
     row.name = payload.name.strip()
     row.fallback_enabled = payload.fallback_enabled
+    if payload.fallback_model_policy is not None:
+        row.fallback_model_policy_json = payload.fallback_model_policy.model_dump_json()
     row.allowed_models_json = json.dumps(payload.allowed_models, separators=(",", ":")) if payload.allowed_models is not None else None
     row.allowed_thinking_levels = payload.allowed_thinking_levels
     row.allowed_thinking_modes_json = json.dumps(payload.allowed_thinking_modes, separators=(",", ":"))

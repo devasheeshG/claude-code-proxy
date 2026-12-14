@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from app import config
 from app.utils import anthropic_fallbacks, crypto, egress, security
+from app.utils.fallback_model_policy import read_policy
 from app.utils.models.api import (
     AccountStatus,
     AnthropicFallbackResponse,
@@ -72,6 +73,7 @@ def create_fallback(
         key_hint=anthropic_fallbacks.key_hint(raw_key),
         status=AccountStatus.ACTIVE,
         provider_health=ProviderHealth.UNKNOWN,
+        fallback_model_policy_json=request.fallback_model_policy.model_dump_json(),
         priority=request.priority,
         egress_target_id=target_id,
         monthly_spend_limit_usd=request.monthly_spend_limit_usd,
@@ -99,6 +101,8 @@ def update_fallback(
     changed_credentials = request.api_key is not None or request.base_url is not None
     base_url = anthropic_fallbacks.normalize_base_url(request.base_url or provider.base_url)
     raw_key = request.api_key.strip() if request.api_key is not None else anthropic_fallbacks.api_key(provider)
+    if request.fallback_model_policy is not None:
+        provider.fallback_model_policy_json = request.fallback_model_policy.model_dump_json()
     if request.label is not None:
         provider.label = _clean_label(request.label)
     provider.base_url = base_url
@@ -191,8 +195,12 @@ def test_fallback(
             if isinstance(models, list):
                 provider.model_catalog_json = json.dumps(models, separators=(",", ":"))
                 provider.model_catalog_refreshed_at = datetime.now(timezone.utc)
-            if settings.FALLBACK_GENERATION_CANARY_ENABLED:
-                model = next((item.get("id") for item in models or [] if isinstance(item, dict) and item.get("id")), None)
+            policy = read_policy(provider.fallback_model_policy_json)
+            eligible_models = [
+                item for item in (models if isinstance(models, list) else []) if isinstance(item, dict) and policy.allows(item.get("id"))
+            ]
+            if settings.FALLBACK_GENERATION_CANARY_ENABLED and (eligible_models or not models):
+                model = next((item.get("id") for item in eligible_models if isinstance(item, dict) and item.get("id")), None)
                 if not model:
                     anthropic_fallbacks.mark_cooldown(provider, 60, "Health check returned no generation-capable model.")
                 else:

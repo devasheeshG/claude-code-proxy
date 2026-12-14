@@ -14,6 +14,7 @@ import {
     ApiKey,
     ApiKeyCreated,
     AnthropicFallback,
+    FallbackModelPolicy,
     ByUserResponse,
     DistributionResponse,
     HourlyResponse,
@@ -378,6 +379,7 @@ export const api = {
         return res.fallbacks;
     },
     async createFallback(input: {
+        fallback_model_policy?: FallbackModelPolicy;
         label: string;
         base_url: string;
         api_key: string;
@@ -394,6 +396,7 @@ export const api = {
     async updateFallback(
         id: string,
         patch: {
+            fallback_model_policy?: FallbackModelPolicy;
             label?: string;
             base_url?: string;
             api_key?: string;
@@ -530,6 +533,7 @@ export const api = {
         opts: {
             priority?: number;
             fallback_enabled?: boolean;
+            fallback_model_policy?: FallbackModelPolicy;
             rate_limit_per_minute?: number | null;
             rate_limit_per_hour?: number | null;
             rate_limit_per_day?: number | null;
@@ -552,6 +556,7 @@ export const api = {
                 name,
                 priority: opts.priority ?? 1,
                 fallback_enabled: opts.fallback_enabled,
+                fallback_model_policy: opts.fallback_model_policy,
                 rate_limit_per_minute: opts.rate_limit_per_minute ?? null,
                 rate_limit_per_hour: opts.rate_limit_per_hour ?? null,
                 rate_limit_per_day: opts.rate_limit_per_day ?? null,
@@ -579,6 +584,7 @@ export const api = {
             active?: boolean;
             priority?: number;
             fallback_enabled?: boolean;
+            fallback_model_policy?: FallbackModelPolicy;
             rate_limit_per_minute?: number;
             rate_limit_per_hour?: number;
             rate_limit_per_day?: number;

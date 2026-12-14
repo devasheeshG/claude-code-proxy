@@ -113,6 +113,7 @@ class UserDb(DatabaseBase):
     active = Column(Boolean, nullable=False)
     priority = Column(Integer, nullable=False, default=1, server_default="1")
     fallback_enabled = Column(Boolean, nullable=False, default=False, server_default="false")
+    fallback_model_policy_json = Column(Text, nullable=True)
     # max requests/min across ALL of this user's keys; unlike keys (where null = global default), users have NO
     # global default -- null/0 = no user-level cap (unlimited).
     rate_limit_per_minute = Column(Integer, nullable=True)
@@ -160,6 +161,7 @@ class PresetDb(DatabaseBase):
     id = Column(UUID(as_uuid=True), primary_key=True)
     name = Column(VARCHAR(120), nullable=False, unique=True)
     fallback_enabled = Column(Boolean, nullable=False, default=False, server_default="false")
+    fallback_model_policy_json = Column(Text, nullable=True)
     allowed_models_json = Column(Text, nullable=True)
     allowed_thinking_levels = Column(ARRAY(VARCHAR), nullable=False, server_default="{low,medium,high,max}")
     model_overrides_json = Column(Text, nullable=False, server_default="{}")
@@ -273,6 +275,7 @@ class AnthropicFallbackDb(DatabaseBase):
     priority = Column(Integer, nullable=False, default=1, server_default="1")
     egress_target_id = Column(VARCHAR(128), nullable=True)
     monthly_spend_limit_usd = Column(Float, nullable=True)
+    fallback_model_policy_json = Column(Text, nullable=True)
     model_catalog_json = Column(Text, nullable=True)
     model_catalog_refreshed_at = Column(DateTime(timezone=True), nullable=True)
     last_used_at = Column(DateTime(timezone=True), nullable=True)
