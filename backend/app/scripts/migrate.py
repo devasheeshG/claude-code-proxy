@@ -53,8 +53,20 @@ def normalize_legacy_head() -> None:
         )
 
 
+def _sync_fallback_model_policy_columns() -> None:
+    # Release each DDL lock before acquiring the next one. Live usage writes
+    # can touch users and fallbacks in the same transaction through foreign keys.
+    for table in ("users", "presets", "anthropic_fallbacks"):
+        with engine.begin() as connection:
+            inspector = inspect(connection)
+            if inspector.has_table(table) and not any(col["name"] == "fallback_model_policy_json" for col in inspector.get_columns(table)):
+                connection.exec_driver_sql("SET LOCAL lock_timeout = '20s'")
+                connection.execute(text(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS fallback_model_policy_json TEXT"))
+
+
 def sync_canonical_schema() -> None:
     """Apply additive fields introduced after the migration history was squashed."""
+    _sync_fallback_model_policy_columns()
     with engine.begin() as connection:
         inspector = inspect(connection)
         if inspector.has_table("users"):
@@ -116,7 +128,6 @@ def sync_canonical_schema() -> None:
         user_additions = {
             "priority": "INTEGER NOT NULL DEFAULT 1",
             "fallback_enabled": "BOOLEAN NOT NULL DEFAULT FALSE",
-            "fallback_model_policy_json": "TEXT",
             "lifetime_token_budget": "BIGINT",
             "monthly_spend_budget_usd": "DOUBLE PRECISION",
             "lifetime_spend_budget_usd": "DOUBLE PRECISION",
@@ -138,8 +149,6 @@ def sync_canonical_schema() -> None:
                 connection.execute(text(f"ALTER TABLE users ADD COLUMN {column_name} {column_type}"))
         PresetDb.__table__.create(connection, checkfirst=True)
         preset_columns_existing = {column["name"] for column in inspect(connection).get_columns("presets")}
-        if "fallback_model_policy_json" not in preset_columns_existing:
-            connection.execute(text("ALTER TABLE presets ADD COLUMN IF NOT EXISTS fallback_model_policy_json TEXT"))
         needs_fallback_policy_backfill = "fallback_enabled" not in preset_columns_existing
         if needs_fallback_policy_backfill:
             connection.execute(text("ALTER TABLE presets ADD COLUMN fallback_enabled BOOLEAN NOT NULL DEFAULT FALSE"))
@@ -228,8 +237,6 @@ def sync_canonical_schema() -> None:
         # Reconcile fallback routing additions without inventing a second
         # migration history.
         AnthropicFallbackDb.__table__.create(connection, checkfirst=True)
-        if "fallback_model_policy_json" not in {column["name"] for column in inspect(connection).get_columns("anthropic_fallbacks")}:
-            connection.execute(text("ALTER TABLE anthropic_fallbacks ADD COLUMN IF NOT EXISTS fallback_model_policy_json TEXT"))
         inspector = inspect(connection)
         fallback_columns = {column["name"] for column in inspector.get_columns("anthropic_fallbacks")}
         if "egress_target_id" not in fallback_columns:
