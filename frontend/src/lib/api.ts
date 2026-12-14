@@ -374,9 +374,11 @@ export const api = {
 
     // Anthropic-compatible pay-as-you-go fallbacks. Secrets are write-only
     // and are never included in any response payload.
-    async fallbacks(): Promise<AnthropicFallback[]> {
-        const res = await request<{ fallbacks: AnthropicFallback[] }>("/v1/fallbacks");
-        return res.fallbacks;
+    async fallbacks() {
+        const res = await request<{ fallbacks: AnthropicFallback[]; configured_models: string[] }>(
+            "/v1/fallbacks",
+        );
+        return res;
     },
     async createFallback(input: {
         fallback_model_policy?: FallbackModelPolicy;
