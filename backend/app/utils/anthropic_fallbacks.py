@@ -13,7 +13,7 @@ from urllib.parse import urlsplit, urlunsplit
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from app.utils import crypto, usage
+from app.utils import crypto, provider_types, usage
 from app.utils.fallback_model_policy import read_policy
 from app.utils.models.api import AccountStatus, AnthropicFallback, ProviderHealth
 from app.utils.postgres import AnthropicFallbackDb, UsageRecordDb
@@ -56,6 +56,14 @@ def endpoint(provider: AnthropicFallbackDb, path: str) -> str:
     return f"{base}{normalized_path}"
 
 
+def host(provider: AnthropicFallbackDb) -> str:
+    return urlsplit(provider.base_url).hostname or ""
+
+
+def model_map(provider: AnthropicFallbackDb) -> dict[str, str]:
+    return provider_types.decode_model_map(provider.model_map_json)
+
+
 def monthly_spend(db: Session, provider_id: uuid.UUID) -> float:
     value = (
         db.query(func.coalesce(func.sum(usage.record_cost_expr()), 0.0))
@@ -74,6 +82,9 @@ def is_budget_available(db: Session, provider: AnthropicFallbackDb) -> bool:
 
 
 def model_ids(provider: AnthropicFallbackDb) -> Optional[Set[str]]:
+    mapped = model_map(provider)
+    if mapped:
+        return set(mapped)
     if not provider.model_catalog_json:
         return None
     try:
@@ -179,6 +190,9 @@ def to_api(db: Session, provider: AnthropicFallbackDb) -> AnthropicFallback:
     return AnthropicFallback(
         id=provider.id,
         label=provider.label,
+        provider_type=provider.provider_type,
+        model_map=model_map(provider),
+        region=provider_types.region_of(provider.base_url),
         base_url=provider.base_url,
         key_hint=provider.key_hint,
         status=provider.status,

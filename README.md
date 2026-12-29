@@ -517,3 +517,17 @@ Existing merged-rule settings are never overwritten on subsequent migrations.
 Legacy queued/retrying duplicates are suppressed; sent history stays intact and
 still contributes to the shared notification cooldown. No migration sends a
 notification. A zero cooldown allows one alert per exhausted request.
+
+## API fallback provider types
+
+Each fallback has a type: **Anthropic API key**, **Anthropic-compatible provider**, **Azure (Microsoft Foundry)** or
+**AWS Bedrock** (a Bedrock API key and region). Azure and Bedrock have no usable model list, so you choose the models
+they serve and the name sent upstream (deployment name, or a `global.anthropic.*` ID). Usage is priced under the
+client's model name, so spend caps apply. The proxy removes request fields these providers reject. Bedrock is not
+used for `count_tokens`, which its runtime endpoint does not serve.
+
+A fallback serves traffic only when no subscription account can.
+
+The egress relay reaches configured provider hosts without extra settings: the backend signs each provider's host
+with `EGRESS_RELAY_TOKEN`, and the relay accepts that grant for public IP addresses only.
+`EGRESS_RELAY_ALLOWED_HOSTS` still works as a static allowlist.

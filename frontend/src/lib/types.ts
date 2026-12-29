@@ -348,7 +348,12 @@ export interface FallbackModelPolicy {
     denied_models: string[];
 }
 
+export type FallbackProviderType = "anthropic" | "anthropic_compatible" | "azure" | "bedrock";
+
 export interface AnthropicFallback {
+    provider_type: FallbackProviderType;
+    model_map: Record<string, string>;
+    region: string | null;
     fallback_model_policy: FallbackModelPolicy;
     id: string;
     label: string;

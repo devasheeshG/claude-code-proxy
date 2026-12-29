@@ -10,7 +10,8 @@ from alembic.config import Config
 from sqlalchemy import inspect, text
 
 from alembic import command
-from app.utils import egress
+from app.utils import egress, provider_types
+from app.utils.fallback_model_policy import read_policy
 from app.utils.postgres import AnthropicFallbackDb, PresetDb, ProxyEventDb
 from app.utils.postgres.base import engine, init_database
 
@@ -64,9 +65,37 @@ def _sync_fallback_model_policy_columns() -> None:
                 connection.execute(text(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS fallback_model_policy_json TEXT"))
 
 
+def _sync_fallback_provider_types() -> None:
+    """Type the providers saved before types existed. Azure also needs its deployments named."""
+    with engine.begin() as connection:
+        inspector = inspect(connection)
+        if not inspector.has_table("anthropic_fallbacks"):
+            return
+        if "provider_type" in {column["name"] for column in inspector.get_columns("anthropic_fallbacks")}:
+            return
+        connection.exec_driver_sql("SET LOCAL lock_timeout = '20s'")
+        connection.execute(text("ALTER TABLE anthropic_fallbacks ADD COLUMN provider_type VARCHAR(32) NOT NULL DEFAULT 'anthropic_compatible'"))
+        connection.execute(text("ALTER TABLE anthropic_fallbacks ADD COLUMN IF NOT EXISTS model_map_json TEXT"))
+        rows = connection.execute(text("SELECT id, base_url, fallback_model_policy_json FROM anthropic_fallbacks")).mappings().all()
+        for row in rows:
+            provider_type = provider_types.classify(row["base_url"])
+            model_map = None
+            if provider_type in provider_types.MAPPED_TYPES:
+                allowed = read_policy(row["fallback_model_policy_json"]).allowed_models
+                if not allowed:
+                    provider_type = provider_types.COMPATIBLE
+                else:
+                    model_map = json.dumps({model: model for model in allowed}, separators=(",", ":"))
+            connection.execute(
+                text("UPDATE anthropic_fallbacks SET provider_type = :type, model_map_json = :map WHERE id = :id"),
+                {"type": provider_type, "map": model_map, "id": row["id"]},
+            )
+
+
 def sync_canonical_schema() -> None:
     """Apply additive fields introduced after the migration history was squashed."""
     _sync_fallback_model_policy_columns()
+    _sync_fallback_provider_types()
     with engine.begin() as connection:
         inspector = inspect(connection)
         if inspector.has_table("users"):

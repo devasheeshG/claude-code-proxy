@@ -14,6 +14,7 @@ import {
     ApiKey,
     ApiKeyCreated,
     AnthropicFallback,
+    FallbackProviderType,
     FallbackModelPolicy,
     ByUserResponse,
     DistributionResponse,
@@ -383,7 +384,10 @@ export const api = {
     async createFallback(input: {
         fallback_model_policy?: FallbackModelPolicy;
         label: string;
-        base_url: string;
+        provider_type: FallbackProviderType;
+        model_map: Record<string, string>;
+        region?: string;
+        base_url?: string;
         api_key: string;
         monthly_spend_limit_usd: number | null;
         priority: number;
@@ -400,6 +404,9 @@ export const api = {
         patch: {
             fallback_model_policy?: FallbackModelPolicy;
             label?: string;
+            provider_type?: FallbackProviderType;
+            model_map?: Record<string, string>;
+            region?: string;
             base_url?: string;
             api_key?: string;
             monthly_spend_limit_usd?: number;

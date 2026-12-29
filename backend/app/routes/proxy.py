@@ -30,6 +30,7 @@ from app.utils import (
     events,
     notifications,
     provider_health,
+    provider_types,
     request_context,
     request_policy,
     rotation,
@@ -47,6 +48,7 @@ logger = get_logger()
 
 # Get the settings
 settings = config.get_settings()
+_MAX_FALLBACK_REPAIRS = 3
 
 router = APIRouter(tags=["Proxy"])
 
@@ -248,16 +250,20 @@ def _build_upstream_headers(incoming, access_token: str) -> Dict[str, str]:
     return headers
 
 
-def _build_fallback_headers(incoming, api_key: str) -> Dict[str, str]:
-    """Build Anthropic API-key headers without subscription-only OAuth beta flags."""
-    headers: Dict[str, str] = {}
-    for key, value in incoming.items():
-        if key.lower() not in _STRIP_REQUEST_HEADERS:
-            headers[key] = value
-    headers["x-api-key"] = api_key
+def _build_fallback_headers(incoming, api_key: str, provider_type: str) -> Dict[str, str]:
+    """Build API-key headers without subscription-only OAuth beta flags."""
+    headers = {key: value for key, value in incoming.items() if key.lower() not in _STRIP_REQUEST_HEADERS}
     headers.setdefault("anthropic-version", config.ANTHROPIC_VERSION)
     headers.setdefault("User-Agent", config.CLAUDE_CODE_USER_AGENT)
-    return headers
+    return provider_types.request_headers(provider_type, headers, api_key)
+
+
+def _billed(usage_obj: usage.Usage, response: httpx.Response) -> usage.Usage:
+    """Price and report a renamed model under the client's name, so spend caps still see it."""
+    model = response.extensions.get("proxy_billing_model")
+    if model:
+        usage_obj.model = model
+    return usage_obj
 
 
 async def _is_capacity_unavailable(candidate: httpx.Response) -> bool:
@@ -625,6 +631,25 @@ async def _send_with_account_limit(connection, method, url, headers, content, ac
             await connection.aclose()
 
     candidate.aclose = close_with_lease
+    return candidate
+
+
+async def _send_fallback(connection, request: Request, url: str, body: bytes, fallback: AnthropicFallbackDb, priority, model) -> httpx.Response:
+    """Send one request in the provider's dialect, removing what it names as unacceptable."""
+    content, billing_model = provider_types.adapt_body(fallback.provider_type, body, anthropic_fallbacks.model_map(fallback))
+    headers = _build_fallback_headers(request.headers, anthropic_fallbacks.api_key(fallback), fallback.provider_type)
+    for repairs_left in range(_MAX_FALLBACK_REPAIRS, -1, -1):
+        candidate = await _send_with_account_limit(connection, request.method, url, headers, content, fallback, priority, model)
+        if candidate.status_code != 400 or not repairs_left:
+            break
+        fixed = provider_types.repair(headers, content, (await candidate.aread()).decode(errors="replace"))
+        if fixed is None:
+            break
+        headers, content = fixed
+        # Closing the response also closes its connection, so the retry takes a new one.
+        await candidate.aclose()
+        connection = egress.get_pool().acquire(fallback.egress_target_id, priority=priority, grant_host=anthropic_fallbacks.host(fallback))
+    candidate.extensions["proxy_billing_model"] = billing_model
     return candidate
 
 
@@ -1061,6 +1086,9 @@ async def proxy_messages(
             )
             if fallback is None:
                 break
+            if is_count_tokens and fallback.provider_type == provider_types.BEDROCK:
+                fallback_excluded.add(fallback.id)  # bedrock-runtime has no token counting route.
+                continue
             if await request.is_disconnected():
                 raise HTTPException(status_code=499, detail="Client disconnected before API fallback.")
             _emit_event(request, "fallback.attempt", user_id=user_id, api_key_id=api_key_id, fallback_provider_id=fallback.id)
@@ -1069,17 +1097,10 @@ async def proxy_messages(
                 fallback_url = f"{fallback_url}?{request.url.query}"
             connection = None
             try:
-                connection = egress.get_pool().acquire(fallback.egress_target_id, priority=user.priority)
-                candidate = await _send_with_account_limit(
-                    connection,
-                    request.method,
-                    fallback_url,
-                    _build_fallback_headers(request.headers, anthropic_fallbacks.api_key(fallback)),
-                    body,
-                    fallback,
-                    user.priority,
-                    request_model,
+                connection = egress.get_pool().acquire(
+                    fallback.egress_target_id, priority=user.priority, grant_host=anthropic_fallbacks.host(fallback)
                 )
+                candidate = await _send_fallback(connection, request, fallback_url, body, fallback, user.priority, request_model)
                 connection = None
             except account_limiter.AccountBusy:
                 logger.info("Fallback provider %s is at its in-flight request ceiling; trying the next provider", fallback.label)
@@ -1148,6 +1169,23 @@ async def proxy_messages(
                 )
                 continue
 
+            if candidate.status_code in {400, 401, 403, 404}:
+                error = (await candidate.aread()).decode(errors="replace")
+                if provider_types.is_unknown_model(candidate.status_code, error) or (
+                    candidate.status_code in {401, 403} and provider_types.is_permission_denial(error)
+                ):
+                    await candidate.aclose()
+                    fallback_excluded.add(fallback.id)
+                    _emit_event(
+                        request,
+                        "fallback.error",
+                        user_id=user_id,
+                        api_key_id=api_key_id,
+                        fallback_provider_id=fallback.id,
+                        status_code=candidate.status_code,
+                        message="Provider does not offer or permit this model",
+                    )
+                    continue
             if candidate.status_code == 401:
                 await candidate.aclose()
                 anthropic_fallbacks.mark_invalid(fallback, "Credential rejected with HTTP 401.")
@@ -1254,6 +1292,7 @@ async def proxy_messages(
                 )
             except (json.JSONDecodeError, ValueError):
                 pass
+            parsed_usage = _billed(parsed_usage, resp)
             _archive_usage(request, parsed_usage)
             _record_usage_safe(
                 user_id,
@@ -1286,7 +1325,7 @@ async def proxy_messages(
                 accumulator.observe_output(chunk)
                 yield _restore_requested_model_in_sse_frame(chunk, requested_model)
         finally:
-            captured_usage = accumulator.result()
+            captured_usage = _billed(accumulator.result(), resp)
             succeeded = accumulator.completed and not accumulator.failed
             _emit_event(
                 request,
