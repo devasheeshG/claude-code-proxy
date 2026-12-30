@@ -154,6 +154,26 @@ def select_provider(
     return None
 
 
+def worth_waiting(db: Session, model: Optional[str], rejected: Set[uuid.UUID], within: float) -> bool:
+    """Whether a provider that may serve this request is busy now, or cooling down and due back in time."""
+    normalize_expired_cooldowns(db)
+    due = datetime.now(timezone.utc) + timedelta(seconds=within)
+    providers = db.query(AnthropicFallbackDb).filter(
+        AnthropicFallbackDb.status != AccountStatus.DISABLED, AnthropicFallbackDb.provider_health != ProviderHealth.REAUTH_REQUIRED
+    )
+    for provider in providers:
+        if provider.id in rejected or not read_policy(provider.fallback_model_policy_json).allows(model):
+            continue
+        if supports_model(provider, model) is False or not is_budget_available(db, provider):
+            continue
+        until = provider.cooldown_until
+        if until is not None and until.tzinfo is None:
+            until = until.replace(tzinfo=timezone.utc)
+        if provider.status == AccountStatus.ACTIVE or (until is not None and until <= due):
+            return True
+    return False
+
+
 def mark_healthy(provider: AnthropicFallbackDb) -> None:
     now = datetime.now(timezone.utc)
     provider.provider_health = ProviderHealth.HEALTHY

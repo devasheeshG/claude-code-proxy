@@ -613,9 +613,10 @@ def _archive_usage(request: Request, usage_obj: usage.Usage) -> None:
     )
 
 
-async def _send_with_account_limit(connection, method, url, headers, content, account, priority, model=None):
+async def _send_with_account_limit(connection, method, url, headers, content, account, priority, model=None, limit=None):
     try:
-        lease = account_limiter.try_acquire(account.id, settings.concurrency_limit_for(model, getattr(account, "tier", None)), priority)
+        limit = limit or settings.concurrency_limit_for(model, getattr(account, "tier", None))
+        lease = account_limiter.try_acquire(account.id, limit, priority)
     except Exception:
         await connection.aclose()
         raise
@@ -646,7 +647,9 @@ async def _send_fallback(connection, request: Request, url: str, body: bytes, fa
     content, billing_model = provider_types.adapt_body(fallback.provider_type, body, anthropic_fallbacks.model_map(fallback))
     headers = _build_fallback_headers(request.headers, anthropic_fallbacks.api_key(fallback), fallback.provider_type)
     for repairs_left in range(_MAX_FALLBACK_REPAIRS, -1, -1):
-        candidate = await _send_with_account_limit(connection, request.method, url, headers, content, fallback, priority, model)
+        candidate = await _send_with_account_limit(
+            connection, request.method, url, headers, content, fallback, priority, model, settings.FALLBACK_MAX_CONCURRENT_REQUESTS
+        )
         if candidate.status_code != 400 or not repairs_left:
             break
         fixed = provider_types.repair(headers, content, (await candidate.aread()).decode(errors="replace"))
@@ -1094,160 +1097,188 @@ async def proxy_messages(
     # Pay-as-you-go credentials are a true fallback tier: they are considered
     # only after every eligible subscription account has failed or exhausted.
     if resp is None:
-        fallback_excluded: set[uuid.UUID] = set()
+        # A busy or rate-limited provider is waited for, as pooled accounts are.
+        rejected_fallbacks: set[uuid.UUID] = set()
+        busy_fallbacks: set[uuid.UUID] = set()
         max_fallback_attempts = db.query(AnthropicFallbackDb).count() if user_allows_fallback(user, request_model) else 0
-        for _ in range(max_fallback_attempts):
-            fallback = anthropic_fallbacks.select_provider(
-                db,
-                fallback_excluded,
-                model=request_model if isinstance(request_model, str) else None,
-            )
-            if fallback is None:
-                break
-            if is_count_tokens and fallback.provider_type == provider_types.BEDROCK:
-                fallback_excluded.add(fallback.id)  # bedrock-runtime has no token counting route.
-                continue
-            if await request.is_disconnected():
-                raise HTTPException(status_code=499, detail="Client disconnected before API fallback.")
-            _emit_event(request, "fallback.attempt", user_id=user_id, api_key_id=api_key_id, fallback_provider_id=fallback.id)
-            fallback_url = anthropic_fallbacks.endpoint(fallback, upstream_path)
-            if request.url.query:
-                fallback_url = f"{fallback_url}?{request.url.query}"
-            connection = None
-            try:
-                connection = egress.get_pool().acquire(
-                    fallback.egress_target_id, priority=user.priority, grant_host=anthropic_fallbacks.host(fallback)
+        fallback_deadline = None
+        fallback_model = request_model if isinstance(request_model, str) else None
+        while resp is None and max_fallback_attempts:
+            fallback_excluded: set[uuid.UUID] = set(rejected_fallbacks)
+            for _ in range(max_fallback_attempts):
+                fallback = anthropic_fallbacks.select_provider(
+                    db,
+                    fallback_excluded,
+                    model=request_model if isinstance(request_model, str) else None,
                 )
-                candidate = await _send_fallback(connection, request, fallback_url, body, fallback, user.priority, request_model)
+                if fallback is None:
+                    break
+                if is_count_tokens and fallback.provider_type == provider_types.BEDROCK:
+                    fallback_excluded.add(fallback.id)  # bedrock-runtime has no token counting route.
+                    rejected_fallbacks.add(fallback.id)
+                    continue
+                if await request.is_disconnected():
+                    raise HTTPException(status_code=499, detail="Client disconnected before API fallback.")
+                if fallback.id not in busy_fallbacks:
+                    _emit_event(request, "fallback.attempt", user_id=user_id, api_key_id=api_key_id, fallback_provider_id=fallback.id)
+                fallback_url = anthropic_fallbacks.endpoint(fallback, upstream_path)
+                if request.url.query:
+                    fallback_url = f"{fallback_url}?{request.url.query}"
                 connection = None
-            except account_limiter.AccountBusy:
-                logger.info("Fallback provider %s is at its in-flight request ceiling; trying the next provider", fallback.label)
-                fallback_excluded.add(fallback.id)
-                _emit_event(
-                    request,
-                    "fallback.busy",
-                    user_id=user_id,
-                    api_key_id=api_key_id,
-                    fallback_provider_id=fallback.id,
-                    message="Per-provider concurrency ceiling reached",
-                )
-                continue
-            except egress.EgressUnavailable:
-                fallback_excluded.add(fallback.id)
-                continue
-
-            except Exception as exc:  # noqa: BLE001
-                if connection is not None:
-                    await connection.aclose()
-                anthropic_fallbacks.mark_cooldown(fallback, 60, f"Request failed: {exc}")
-                db.commit()
-                fallback_excluded.add(fallback.id)
-                _emit_event(request, "fallback.error", user_id=user_id, api_key_id=api_key_id, fallback_provider_id=fallback.id, message=str(exc))
-                continue
-
-            if await _is_capacity_unavailable(candidate):
-                _emit_event(
-                    request,
-                    "fallback.capacity",
-                    user_id=user_id,
-                    api_key_id=api_key_id,
-                    fallback_provider_id=fallback.id,
-                    status_code=candidate.status_code,
-                    message="Provider reported model capacity",
-                )
-                await candidate.aclose()
-                anthropic_fallbacks.mark_cooldown(fallback, 60, "Upstream reported model capacity.")
-                logger.warning(
-                    "Fallback provider %s received explicit model-capacity response; cooling down and failing over",
-                    fallback.label,
-                )
-                db.commit()
-                fallback_excluded.add(fallback.id)
-                continue
-
-            if getattr(candidate, "_proxy_pre_output_failure", False) or candidate.extensions.get("proxy_pre_output_failure", False):
-                failure_status = candidate.status_code
-                await candidate.aclose()
-                anthropic_fallbacks.mark_cooldown(
-                    fallback,
-                    max(1, settings.TRANSIENT_UPSTREAM_COOLDOWN_SECONDS),
-                    "Transient pre-output provider failure.",
-                )
-                db.commit()
-                fallback_excluded.add(fallback.id)
-                _emit_event(
-                    request,
-                    "fallback.transient_error",
-                    user_id=user_id,
-                    api_key_id=api_key_id,
-                    fallback_provider_id=fallback.id,
-                    status_code=failure_status,
-                    message="Fallback emitted a retryable pre-output failure; it was suppressed.",
-                    metadata={"failure_class": "transient_upstream"},
-                )
-                continue
-
-            if candidate.status_code in {400, 401, 403, 404}:
-                error = (await candidate.aread()).decode(errors="replace")
-                if provider_types.is_unknown_model(candidate.status_code, error) or (
-                    candidate.status_code in {401, 403} and provider_types.is_permission_denial(error)
-                ):
-                    await candidate.aclose()
+                try:
+                    connection = egress.get_pool().acquire(
+                        fallback.egress_target_id, priority=user.priority, grant_host=anthropic_fallbacks.host(fallback)
+                    )
+                    candidate = await _send_fallback(connection, request, fallback_url, body, fallback, user.priority, request_model)
+                    connection = None
+                except account_limiter.AccountBusy:
+                    logger.info("Fallback provider %s is at its in-flight request ceiling; trying the next provider", fallback.label)
                     fallback_excluded.add(fallback.id)
+                    if fallback.id not in busy_fallbacks:
+                        busy_fallbacks.add(fallback.id)
+                        _emit_event(
+                            request,
+                            "fallback.busy",
+                            user_id=user_id,
+                            api_key_id=api_key_id,
+                            fallback_provider_id=fallback.id,
+                            message="Per-provider concurrency ceiling reached",
+                        )
+                    continue
+                except egress.EgressUnavailable:
+                    fallback_excluded.add(fallback.id)
+                    continue
+
+                except Exception as exc:  # noqa: BLE001
+                    if connection is not None:
+                        await connection.aclose()
+                    anthropic_fallbacks.mark_cooldown(fallback, 60, f"Request failed: {exc}")
+                    db.commit()
+                    fallback_excluded.add(fallback.id)
+                    _emit_event(request, "fallback.error", user_id=user_id, api_key_id=api_key_id, fallback_provider_id=fallback.id, message=str(exc))
+                    continue
+
+                if await _is_capacity_unavailable(candidate):
                     _emit_event(
                         request,
-                        "fallback.error",
+                        "fallback.capacity",
                         user_id=user_id,
                         api_key_id=api_key_id,
                         fallback_provider_id=fallback.id,
                         status_code=candidate.status_code,
-                        message="Provider does not offer or permit this model",
+                        message="Provider reported model capacity",
+                    )
+                    await candidate.aclose()
+                    anthropic_fallbacks.mark_cooldown(fallback, 60, "Upstream reported model capacity.")
+                    logger.warning(
+                        "Fallback provider %s received explicit model-capacity response; cooling down and failing over",
+                        fallback.label,
+                    )
+                    db.commit()
+                    fallback_excluded.add(fallback.id)
+                    continue
+
+                if getattr(candidate, "_proxy_pre_output_failure", False) or candidate.extensions.get("proxy_pre_output_failure", False):
+                    failure_status = candidate.status_code
+                    await candidate.aclose()
+                    anthropic_fallbacks.mark_cooldown(
+                        fallback,
+                        max(1, settings.TRANSIENT_UPSTREAM_COOLDOWN_SECONDS),
+                        "Transient pre-output provider failure.",
+                    )
+                    db.commit()
+                    fallback_excluded.add(fallback.id)
+                    _emit_event(
+                        request,
+                        "fallback.transient_error",
+                        user_id=user_id,
+                        api_key_id=api_key_id,
+                        fallback_provider_id=fallback.id,
+                        status_code=failure_status,
+                        message="Fallback emitted a retryable pre-output failure; it was suppressed.",
+                        metadata={"failure_class": "transient_upstream"},
                     )
                     continue
-            if candidate.status_code == 401:
-                await candidate.aclose()
-                anthropic_fallbacks.mark_invalid(fallback, "Credential rejected with HTTP 401.")
-                db.commit()
-                fallback_excluded.add(fallback.id)
-                continue
-            if candidate.status_code == 429 or candidate.status_code >= 500:
-                retry_after = rotation.parse_retry_after(candidate.headers, 60)
-                if candidate.status_code == 429:
-                    retry_after = max(retry_after, rotation.parse_retry_after_body(await candidate.aread(), 60))
-                await candidate.aclose()
-                anthropic_fallbacks.mark_cooldown(
-                    fallback,
-                    retry_after,
-                    f"Upstream returned HTTP {candidate.status_code}.",
-                )
-                db.commit()
-                fallback_excluded.add(fallback.id)
-                continue
-            if candidate.status_code in {403, 404}:
-                await candidate.aclose()
-                anthropic_fallbacks.mark_cooldown(
-                    fallback,
-                    60,
-                    f"Upstream returned HTTP {candidate.status_code}.",
-                )
-                db.commit()
-                fallback_excluded.add(fallback.id)
-                continue
 
-            if candidate.status_code < 400:
-                anthropic_fallbacks.mark_healthy(fallback)
-                db.commit()
-            resp = candidate
-            chosen_fallback_id = fallback.id
-            _emit_event(
-                request,
-                "fallback.response_received",
-                user_id=user_id,
-                api_key_id=api_key_id,
-                fallback_provider_id=fallback.id,
-                status_code=candidate.status_code,
-            )
-            break
+                if candidate.status_code in {400, 401, 403, 404}:
+                    error = (await candidate.aread()).decode(errors="replace")
+                    if provider_types.is_unknown_model(candidate.status_code, error) or (
+                        candidate.status_code in {401, 403} and provider_types.is_permission_denial(error)
+                    ):
+                        await candidate.aclose()
+                        fallback_excluded.add(fallback.id)
+                        rejected_fallbacks.add(fallback.id)
+                        _emit_event(
+                            request,
+                            "fallback.error",
+                            user_id=user_id,
+                            api_key_id=api_key_id,
+                            fallback_provider_id=fallback.id,
+                            status_code=candidate.status_code,
+                            message="Provider does not offer or permit this model",
+                        )
+                        continue
+                if candidate.status_code == 401:
+                    await candidate.aclose()
+                    anthropic_fallbacks.mark_invalid(fallback, "Credential rejected with HTTP 401.")
+                    db.commit()
+                    fallback_excluded.add(fallback.id)
+                    continue
+                if candidate.status_code == 429 or candidate.status_code >= 500:
+                    retry_after = rotation.parse_retry_after(candidate.headers, 60)
+                    if candidate.status_code == 429:
+                        retry_after = max(retry_after, rotation.parse_retry_after_body(await candidate.aread(), retry_after))
+                    await candidate.aclose()
+                    anthropic_fallbacks.mark_cooldown(
+                        fallback,
+                        retry_after,
+                        f"Upstream returned HTTP {candidate.status_code}.",
+                    )
+                    db.commit()
+                    fallback_excluded.add(fallback.id)
+                    continue
+                if candidate.status_code in {403, 404}:
+                    await candidate.aclose()
+                    anthropic_fallbacks.mark_cooldown(
+                        fallback,
+                        60,
+                        f"Upstream returned HTTP {candidate.status_code}.",
+                    )
+                    db.commit()
+                    fallback_excluded.add(fallback.id)
+                    rejected_fallbacks.add(fallback.id)
+                    continue
+
+                if candidate.status_code < 400:
+                    anthropic_fallbacks.mark_healthy(fallback)
+                    db.commit()
+                resp = candidate
+                chosen_fallback_id = fallback.id
+                _emit_event(
+                    request,
+                    "fallback.response_received",
+                    user_id=user_id,
+                    api_key_id=api_key_id,
+                    fallback_provider_id=fallback.id,
+                    status_code=candidate.status_code,
+                )
+                break
+            if resp is not None:
+                break
+            now = asyncio.get_running_loop().time()
+            first_wait = fallback_deadline is None
+            if first_wait:
+                fallback_deadline = now + max(0, settings.POOL_WAIT_TIMEOUT_SECONDS)
+            remaining = fallback_deadline - now
+            if remaining <= 0 or not anthropic_fallbacks.worth_waiting(db, fallback_model, rejected_fallbacks, remaining):
+                break
+            if first_wait:
+                _emit_event(request, "fallback.waiting", user_id=user_id, api_key_id=api_key_id, message="Waiting for an API fallback")
+            # Release the connection while waiting.
+            db.commit()
+            await asyncio.sleep(min(max(0.01, settings.POOL_WAIT_POLL_INTERVAL_SECONDS), remaining))
+            if await request.is_disconnected():
+                raise HTTPException(status_code=499, detail="Client disconnected while waiting for an API fallback.")
 
     if resp is None or (chosen_id is None and chosen_fallback_id is None):
         _emit_event(
@@ -1265,6 +1296,7 @@ async def proxy_messages(
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="All subscription accounts and API fallbacks are exhausted, disabled, over budget, or unavailable. Try again shortly.",
+            headers={"Retry-After": "30"},
         )
 
     response_headers = _pool_quota_response_headers(
