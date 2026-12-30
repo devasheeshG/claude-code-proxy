@@ -7,7 +7,6 @@ import uuid
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
@@ -36,11 +35,6 @@ from app.utils.postgres import ApiKeyDb, PresetDb, UsageRecordDb, UserDb, get_db
 logger = get_logger()
 
 router = APIRouter(tags=["Users"], prefix="/users")
-
-
-class AssignPresetRequest(BaseModel):
-    preset_id: uuid.UUID
-    preserve_overrides: bool = False
 
 
 def _track_policy_override(db: Session, user: UserDb, field: str) -> None:
@@ -326,45 +320,6 @@ def update_user(
     db.commit()
 
     logger.info(f"Updated user '{user.name}'")
-    return UserResponse(user=_build_user(db, user))
-
-
-@router.put("/{user_id}/preset", response_model=UserResponse)
-def assign_user_preset(
-    user_id: uuid.UUID,
-    request: AssignPresetRequest,
-    _: str = Depends(security.require_admin),  # noqa: B008
-    db: Session = Depends(get_db),  # noqa: B008
-) -> UserResponse:
-    user = db.query(UserDb).filter(UserDb.id == user_id).with_for_update().first()
-    preset = db.query(PresetDb).filter(PresetDb.id == request.preset_id).first()
-    if user is None or preset is None:
-        raise HTTPException(status_code=404, detail="User or preset not found")
-    presets.apply_preset(user, preset, preserve_overrides=request.preserve_overrides)
-    db.commit()
-    return UserResponse(user=_build_user(db, user))
-
-
-@router.delete("/{user_id}/preset-overrides/{field}", response_model=UserResponse)
-def clear_user_preset_override(
-    user_id: uuid.UUID,
-    field: str,
-    _: str = Depends(security.require_admin),  # noqa: B008
-    db: Session = Depends(get_db),  # noqa: B008
-) -> UserResponse:
-    if field not in presets.POLICY_COLUMNS:
-        raise HTTPException(status_code=404, detail="Unknown preset field")
-    user = db.query(UserDb).filter(UserDb.id == user_id).with_for_update().first()
-    if user is None:
-        raise HTTPException(status_code=404, detail="User not found")
-    preset = db.query(PresetDb).filter(PresetDb.id == user.preset_id).first()
-    if preset is None:
-        raise HTTPException(status_code=409, detail="User has no preset")
-    overrides = presets.overridden_fields(user)
-    overrides.discard(field)
-    presets.set_overridden_fields(user, overrides)
-    setattr(user, presets.POLICY_COLUMNS[field], getattr(preset, presets.POLICY_COLUMNS[field]))
-    db.commit()
     return UserResponse(user=_build_user(db, user))
 
 

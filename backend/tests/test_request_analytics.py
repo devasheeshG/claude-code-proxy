@@ -4,6 +4,7 @@ from datetime import datetime, timedelta, timezone
 
 from app.utils.postgres import ProxyEventDb, UsageRecordDb
 from app.utils.postgres.base import SessionFactory
+from tests.helpers import stats_section
 
 
 def test_request_history_counts_percentiles_filters_and_bundle(client, admin_headers):
@@ -36,7 +37,7 @@ def test_request_history_counts_percentiles_filters_and_bundle(client, admin_hea
         add(ids[0], "inactive-model", 5, 500)
         db.commit()
     params = {"start": "2026-10-01T00:00:00Z", "end": "2026-10-01T04:00:00Z", "user_id": str(ids[0]), "model": "model-a"}
-    r = client.get("/api/v1/stats/activity", headers=admin_headers, params=params)
+    r = stats_section(client, "activity", headers=admin_headers, params=params)
     assert r.status_code == 200, r.text
     body = r.json()
     point = body["points"][1]
@@ -64,8 +65,8 @@ def test_request_history_counts_percentiles_filters_and_bundle(client, admin_hea
     assert data["overview"]["requests"] == 4
     assert data["model_mix"] is not None and data["thinking_level_mix"] is not None
     assert data["lookups"]["models"] == ["model-a", "model-b"]
-    unfiltered = client.get(
-        "/api/v1/stats/activity", headers=admin_headers, params={k: v for k, v in params.items() if k not in ("user_id", "model")}
+    unfiltered = stats_section(
+        client, "activity", headers=admin_headers, params={k: v for k, v in params.items() if k not in ("user_id", "model")}
     ).json()
     assert unfiltered["points"][1]["requests_by_model"] == {"model-a": 5, "model-b": 1}
     assert unfiltered["points"][1]["requests_by_user"] == {str(ids[0]): 5, str(ids[1]): 1}
@@ -75,7 +76,7 @@ def test_request_history_counts_percentiles_filters_and_bundle(client, admin_hea
         "model-b": {str(ids[0]): 80},
     }
     assert unfiltered["points"][1]["median_first_token_ms_by_user"] == {str(ids[0]): 500, str(ids[1]): 200}
-    daily = client.get("/api/v1/stats/activity", headers=admin_headers, params={**params, "end": "2026-10-04T00:00:00Z"}).json()
+    daily = stats_section(client, "activity", headers=admin_headers, params={**params, "end": "2026-10-04T00:00:00Z"}).json()
     assert daily["granularity"] == "day"
     assert daily["points"][0]["input_distribution"]["median"] == 100
     assert daily["points"][1]["input_distribution"] is None
@@ -207,11 +208,11 @@ def test_failure_rate_counts_final_event_outcomes_once_and_scopes_to_request_sta
     }
     assert activity["points"][1]["pooled_failure_requests_by_user"] == {}
 
-    filtered = client.get("/api/v1/stats/activity", headers=admin_headers, params={**params, "user_id": str(primary), "model": "model-a"}).json()
+    filtered = stats_section(client, "activity", headers=admin_headers, params={**params, "user_id": str(primary), "model": "model-a"}).json()
     assert filtered["points"][0]["request_outcomes_by_user"] == {str(primary): {"failed": 3, "total": 6}}
     assert filtered["points"][0]["fallback_requests_by_user"] == {str(primary): 3}
     assert filtered["points"][0]["pooled_failure_requests_by_user"] == {str(primary): 2}
 
-    all_time = client.get("/api/v1/stats/activity", headers=admin_headers, params={"end": params["end"], "user_id": str(failure_only)}).json()
+    all_time = stats_section(client, "activity", headers=admin_headers, params={"end": params["end"], "user_id": str(failure_only)}).json()
     assert all_time["points"][0]["ts"] == start.isoformat()
     assert all_time["points"][0]["request_outcomes_by_user"] == {str(failure_only): {"failed": 1, "total": 1}}

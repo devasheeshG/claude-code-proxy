@@ -24,6 +24,6 @@ def test_explicit_same_value_override_survives_reload_and_preset_edit(client, ad
     assert response.status_code == 200, response.text
     assert reloaded()["preset_overrides"] == [field]
     assert reloaded()[field] == user[field]
-    cleared = client.delete(f"{path}/preset-overrides/{field}", headers=admin_headers)
+    cleared = client.put(path, headers=admin_headers, json={"clear_preset_overrides": [field]})
     assert cleared.status_code == 200, cleared.text
     assert reloaded()["preset_overrides"] == []
