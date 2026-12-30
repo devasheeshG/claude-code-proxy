@@ -85,9 +85,6 @@ them directly into a protected file or dashboard.
 12. What should the initial proxy user's name, priority, and required API-key
     label be? Ask whether any user limits or model policies are needed. Keep API
     fallback disabled unless the user explicitly enables and configures it.
-13. Should the optional Claude Code pool-usage status line be installed? Confirm
-    the target OS/user account and whether existing Claude Code settings must be
-    preserved.
 
 Summarize the resulting architecture before proceeding: install path, mode,
 public origin and API base URL, TLS owner, selected Compose files or override,
@@ -264,28 +261,13 @@ On the confirmed Claude Code machine and user account:
 
 3. Write atomically and set the settings file to mode `0600`. Keep the real key
    out of terminal output, command history, process arguments, reports, and Git.
-4. If the user selected the status line, download it from
-   `<api-base>/v1/clients/claude-code-statusline.sh` to a private executable path
-   such as `~/.claude/bin/claude-code-statusline.sh`, inspect it before execution,
-   set mode `0700`, and merge this object without removing other settings:
-
-   ```json
-   {
-     "statusLine": {
-       "type": "command",
-       "command": "/absolute/path/to/claude-code-statusline.sh",
-       "refreshInterval": 1
-     }
-   }
-   ```
-
-5. Verify authenticated connectivity without spending tokens by requesting
+4. Verify authenticated connectivity without spending tokens by requesting
    `<api-base>/v1/me/usage` with the proxy key using a protected header/config
    file or another method that does not expose it in process listings. Then ask
    the user to start a fresh `claude` session and confirm requests appear in the
    dashboard. Do not send a paid inference merely for testing without approval.
 
-6. Ask whether I also want the optional macOS menu-bar app installed on a Mac.
+5. Ask whether I also want the optional macOS menu-bar app installed on a Mac.
    Only continue if I explicitly opt in and the agent has access to that Mac.
    Download the latest `Claude-Code-Proxy-macOS.dmg` from
    `https://github.com/devasheeshG/claude-code-proxy/releases`, open it, and
@@ -316,7 +298,7 @@ Before declaring completion, confirm:
 - at least one authorized Claude account is active and provider-checked;
 - the initial user and meaningfully labelled API key exist;
 - native Claude Code settings preserve prior values and use the `/api` base URL;
-- the optional status line and Telegram test work if selected;
+- the Telegram test works if selected;
 - `.env` and client settings have restrictive permissions;
 - no secrets or archives entered Git, shell history, logs, or your final report;
 - no unnecessary gateway, database, container, or public port was created.

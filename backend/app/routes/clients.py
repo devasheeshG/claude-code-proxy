@@ -1,22 +1,7 @@
-from pathlib import Path
-
 from fastapi import APIRouter
 from fastapi.responses import PlainTextResponse
 
 router = APIRouter(tags=["Clients"], prefix="/clients")
-
-_ROUTE_DIR = Path(__file__).resolve().parent
-_STATUSLINE_PATH = _ROUTE_DIR.parents[1] / "clients" / "claude-code-statusline.sh"
-
-
-@router.get(
-    "/claude-code-statusline.sh",
-    response_class=PlainTextResponse,
-    responses={200: {"description": "Status line bash script"}},
-)
-def statusline_script() -> PlainTextResponse:
-    """Serve the Claude Code status line script so users can curl it directly."""
-    return PlainTextResponse(_STATUSLINE_PATH.read_text(), media_type="text/x-shellscript")
 
 
 @router.get(
@@ -25,7 +10,7 @@ def statusline_script() -> PlainTextResponse:
     responses={200: {"description": "One-line installer for Claude Code"}},
 )
 def install_script() -> PlainTextResponse:
-    """Installer that configures Claude Code to use this proxy and installs the status line."""
+    """Installer that configures Claude Code to use this proxy."""
     script = r"""#!/usr/bin/env bash
 set -euo pipefail
 
@@ -75,16 +60,9 @@ read_proxy_key() {
 read_proxy_key
 
 SETTINGS="$HOME/.claude/settings.json"
-STATUSLINE_DIR="$HOME/.claude/bin"
-STATUSLINE="$STATUSLINE_DIR/claude-code-statusline.sh"
 
 umask 077
-mkdir -p "$HOME/.claude" "$STATUSLINE_DIR"
-
-SCRIPT_URL="${BASE_URL%/}/v1/clients/claude-code-statusline.sh"
-echo "Downloading status line script..."
-curl -fsSL "$SCRIPT_URL" -o "$STATUSLINE"
-chmod +x "$STATUSLINE"
+mkdir -p "$HOME/.claude"
 
 # Keep unrelated settings and write atomically. The key is supplied via a
 # protected file, never as a command-line argument or generated command text.
@@ -102,7 +80,6 @@ if command -v python3 >/dev/null 2>&1; then
   CC_INSTALL_BASE_URL="$BASE_URL" \
   CC_INSTALL_KEY_FILE="$KEY_FILE" \
   CC_INSTALL_SETTINGS="$SETTINGS" \
-  CC_INSTALL_STATUSLINE="$STATUSLINE" \
     python3 - <<'PY'
 import json
 import os
@@ -133,11 +110,6 @@ elif not isinstance(env, dict):
     raise SystemExit(f"Could not update {path}: env is not an object")
 env["ANTHROPIC_BASE_URL"] = os.environ["CC_INSTALL_BASE_URL"]
 env["ANTHROPIC_AUTH_TOKEN"] = api_key
-settings["statusLine"] = {
-    "type": "command",
-    "command": os.environ["CC_INSTALL_STATUSLINE"],
-    "refreshInterval": 1,
-}
 directory = os.path.dirname(path) or "."
 fd, temporary = tempfile.mkstemp(prefix="settings.json.tmp.", dir=directory)
 try:
@@ -158,9 +130,8 @@ elif command -v jq >/dev/null 2>&1; then
     printf '{}\n' > "$SETTINGS"
   fi
   TEMP_SETTINGS="$(mktemp "$HOME/.claude/settings.json.tmp.XXXXXX")"
-  jq --rawfile key "$KEY_FILE" --arg base "$BASE_URL" --arg statusline "$STATUSLINE" \
-    '.env = ((.env // {}) + {ANTHROPIC_BASE_URL: $base, ANTHROPIC_AUTH_TOKEN: ($key | rtrimstr("\\n"))})
-    | .statusLine = {type: "command", command: $statusline, refreshInterval: 1}' \
+  jq --rawfile key "$KEY_FILE" --arg base "$BASE_URL" \
+    '.env = ((.env // {}) + {ANTHROPIC_BASE_URL: $base, ANTHROPIC_AUTH_TOKEN: ($key | rtrimstr("\\n"))})' \
     "$SETTINGS" > "$TEMP_SETTINGS"
   mv "$TEMP_SETTINGS" "$SETTINGS"
   TEMP_SETTINGS=""
@@ -176,7 +147,6 @@ trap - EXIT
 echo ""
 echo "Claude Code configured!"
 echo "  Base URL:    $BASE_URL"
-echo "  Status line: $STATUSLINE"
 echo "  Settings:    $SETTINGS"
 echo ""
 echo "Run 'claude' to start using the proxy."

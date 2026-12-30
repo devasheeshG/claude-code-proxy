@@ -1,7 +1,7 @@
 # Path: app/routes/me.py
 # Description: Self-service endpoint for an API key holder -- their own token/request usage and the pool headroom their
-#              next request will hit. Authenticated by the usr_ key itself (not the admin session) so it can drive a
-#              Claude Code status line.
+#              next request will hit. Authenticated by the usr_ key itself (not the admin session) so client apps can
+#              show it.
 
 from datetime import datetime, timezone
 from typing import Sequence

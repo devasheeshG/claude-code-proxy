@@ -43,7 +43,7 @@ class PoolStatus(BaseModel):
 
 
 class MeUsageResponse(BaseModel):
-    """A key holder's own usage plus average available-pool headroom for the Claude Code status line."""
+    """A key holder's own usage plus average available-pool headroom for client apps."""
 
     user: str
     key_label: Optional[str]

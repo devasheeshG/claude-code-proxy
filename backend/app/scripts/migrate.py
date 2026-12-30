@@ -7,7 +7,7 @@ from collections import Counter
 from datetime import datetime, timezone
 
 from alembic.config import Config
-from sqlalchemy import inspect, text
+from sqlalchemy import bindparam, inspect, text
 
 from alembic import command
 from app.utils import egress, provider_types, request_policy
@@ -117,6 +117,13 @@ def _sync_request_mode_columns() -> None:
                     connection.execute(text(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {column} {wanted[column]}"))
 
 
+def _default_unpinned_egress(connection, table: str, target_id: str) -> None:
+    """Keep every usable pin; move only rows with no target, or one that is gone or disabled."""
+    usable = [target.id for target in egress.get_pool().targets() if target.enabled]
+    statement = text(f"UPDATE {table} SET egress_target_id = :target_id WHERE egress_target_id IS NULL OR egress_target_id NOT IN :usable")
+    connection.execute(statement.bindparams(bindparam("usable", expanding=True)), {"target_id": target_id, "usable": usable})
+
+
 def sync_canonical_schema() -> None:
     """Apply additive fields introduced after the migration history was squashed."""
     _sync_fallback_model_policy_columns()
@@ -173,10 +180,7 @@ def sync_canonical_schema() -> None:
         if "egress_target_id" not in account_columns:
             connection.execute(text("ALTER TABLE accounts ADD COLUMN egress_target_id VARCHAR(128)"))
         default_egress_target = egress.get_pool().default_target().id
-        connection.execute(
-            text("UPDATE accounts SET egress_target_id = :target_id"),
-            {"target_id": default_egress_target},
-        )
+        _default_unpinned_egress(connection, "accounts", default_egress_target)
 
         user_columns = {column["name"] for column in inspector.get_columns("users")}
         needs_preset_backfill = "preset_id" not in user_columns or not inspector.has_table("presets")
@@ -297,10 +301,7 @@ def sync_canonical_schema() -> None:
         if "egress_target_id" not in fallback_columns:
             connection.execute(text("ALTER TABLE anthropic_fallbacks ADD COLUMN egress_target_id VARCHAR(128)"))
         default_egress_target = egress.get_pool().default_target().id
-        connection.execute(
-            text("UPDATE anthropic_fallbacks SET egress_target_id = :target_id"),
-            {"target_id": default_egress_target},
-        )
+        _default_unpinned_egress(connection, "anthropic_fallbacks", default_egress_target)
         inspector = inspect(connection)
         usage_columns = {column["name"] for column in inspector.get_columns("usage_records")}
         if "usage_reported" not in usage_columns:

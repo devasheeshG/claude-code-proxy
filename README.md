@@ -364,8 +364,7 @@ backup, and preserves unrelated Claude Code settings.
 
 Claude Code uses a five-minute prompt cache by default. Set
 `ENABLE_PROMPT_CACHING_1H=1` in the `env` block for a one-hour cache, or set
-`DISABLE_PROMPT_CACHING=1` to disable caching. The included status-line helper
-shows the active cache countdown and pooled usage.
+`DISABLE_PROMPT_CACHING=1` to disable caching.
 
 ## Configuration
 

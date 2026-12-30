@@ -24,7 +24,7 @@ GitHub's private vulnerability-reporting flow.
 - `backend/` — FastAPI app (the proxy + admin API), Alembic migrations, and the runtime scripts under `app/scripts/`.
 - `frontend/` — Next.js (App Router) admin dashboard.
 - `docker-compose*.yml` — the main app services, plus the bundled Postgres and Traefik overlays.
-- `clients/` — helper scripts for end users (e.g. the Claude Code status line).
+- `clients/` — end-user apps (the macOS menu-bar app).
 
 ## Development setup
 
