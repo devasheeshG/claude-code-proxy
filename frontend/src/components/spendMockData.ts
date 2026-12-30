@@ -1,0 +1,42 @@
+// Mockup only: a snapshot of real figures taken on Dec 30, 2026. Not live.
+import type { SpendData } from "@/components/SpendCard";
+
+export const SPEND_MOCK_DATA: SpendData = {
+    allTime: 55.79,
+    days: [
+        { date: "Dec 1", models: {} },
+        { date: "Dec 2", models: {} },
+        { date: "Dec 3", models: {} },
+        { date: "Dec 4", models: {} },
+        { date: "Dec 5", models: {} },
+        { date: "Dec 6", models: {} },
+        { date: "Dec 7", models: {} },
+        { date: "Dec 8", models: {} },
+        { date: "Dec 9", models: {} },
+        { date: "Dec 10", models: {} },
+        { date: "Dec 11", models: {} },
+        { date: "Dec 12", models: {} },
+        { date: "Dec 13", models: {} },
+        { date: "Dec 14", models: {} },
+        { date: "Dec 15", models: {} },
+        { date: "Dec 16", models: {} },
+        { date: "Dec 17", models: {} },
+        { date: "Dec 18", models: {} },
+        { date: "Dec 19", models: {} },
+        { date: "Dec 20", models: {} },
+        { date: "Dec 21", models: {} },
+        { date: "Dec 22", models: {} },
+        { date: "Dec 23", models: {} },
+        { date: "Dec 24", models: {} },
+        { date: "Dec 25", models: {} },
+        { date: "Dec 26", models: {} },
+        { date: "Dec 27", models: {} },
+        { date: "Dec 28", models: {} },
+        { date: "Dec 29", models: {} },
+        { date: "Dec 30", models: { "claude-sonnet-5-6": 55.54, "claude-opus-5-6": 0.25 } },
+    ],
+    models: [
+        { model: "claude-sonnet-5-6", usd: 55.54 },
+        { model: "claude-opus-5-6", usd: 0.25 },
+    ],
+};
