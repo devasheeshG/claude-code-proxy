@@ -10,24 +10,16 @@
 import {
     Account,
     EgressTarget,
-    ActivityResponse,
     ApiKey,
     ApiKeyCreated,
     AnthropicFallback,
     FallbackProviderType,
     FallbackModelPolicy,
-    ByUserResponse,
-    DistributionResponse,
-    HourlyResponse,
     LoginResponse,
-    ModelMixResponse,
     NotificationSettings,
     OAuthStartResponse,
-    OverviewStats,
     TimeRange,
-    ThinkingLevelMixResponse,
     ThinkingLevel,
-    UsagePage,
     ProxyEventPage,
     ArchiveRequestDetail,
     AuthProfile,
@@ -176,14 +168,6 @@ export const api = {
     authProfile() {
         return request<AuthProfile>("/v1/auth/me");
     },
-    async analyticsUsers(): Promise<UserLookup[]> {
-        const result = await request<{ users: UserLookup[] }>("/v1/lookups/users");
-        return result.users;
-    },
-    async analyticsModels(): Promise<string[]> {
-        const result = await request<{ models: string[] }>("/v1/lookups/models");
-        return result.models;
-    },
     teamMembers() {
         return request<{ members: DashboardMember[] }>("/v1/team/members");
     },
@@ -209,18 +193,6 @@ export const api = {
         return request<unknown>(`/v1/team/members/${id}`, { method: "DELETE" });
     },
 
-    // Overview + analytics. Each accepts an optional range and user filter;
-    // omitting the range lets the backend apply its per-endpoint default.
-    overview(range?: TimeRange, userId?: string, model?: string) {
-        return request<OverviewStats>(
-            `/v1/stats/overview?${filterParams(range, userId, model).slice(1)}`,
-        );
-    },
-    usage(limit: number, offset: number, range?: TimeRange, userId?: string, model?: string) {
-        return request<UsagePage>(
-            `/v1/stats/usage?limit=${limit}&offset=${offset}${filterParams(range, userId, model)}`,
-        );
-    },
     events(
         limit = 100,
         offset = 0,
@@ -230,7 +202,7 @@ export const api = {
         end?: string,
         requestId?: string,
         model?: string,
-        groupBy?: "request" | "agent_run" | "conversation" | "session",
+        groupBy?: "request",
     ) {
         const params = new URLSearchParams({ limit: String(limit), offset: String(offset) });
         if (eventType) params.set("event_type", eventType);
@@ -269,36 +241,6 @@ export const api = {
         }
         return text;
     },
-    activity(range?: TimeRange, userId?: string, model?: string) {
-        return request<ActivityResponse>(
-            `/v1/stats/activity?${filterParams(range, userId, model).slice(1)}`,
-        );
-    },
-    hourly(range?: TimeRange, userId?: string, model?: string) {
-        return request<HourlyResponse>(
-            `/v1/stats/hourly?${filterParams(range, userId, model).slice(1)}`,
-        );
-    },
-    byUser(range?: TimeRange, userId?: string, model?: string) {
-        return request<ByUserResponse>(
-            `/v1/stats/by-user?${filterParams(range, userId, model).slice(1)}`,
-        );
-    },
-    distributions(range?: TimeRange, userId?: string, model?: string) {
-        return request<DistributionResponse>(
-            `/v1/stats/distributions?${filterParams(range, userId, model).slice(1)}`,
-        );
-    },
-    modelMix(range?: TimeRange, userId?: string, model?: string) {
-        return request<ModelMixResponse>(
-            `/v1/stats/model-mix?${filterParams(range, userId, model).slice(1)}`,
-        );
-    },
-    thinkingLevelMix(range?: TimeRange, userId?: string, model?: string) {
-        return request<ThinkingLevelMixResponse>(
-            `/v1/stats/thinking-level-mix?${filterParams(range, userId, model).slice(1)}`,
-        );
-    },
 
     // Accounts
     async accounts(): Promise<Account[]> {
@@ -313,13 +255,6 @@ export const api = {
         const res = await request<{ accounts: Account[] }>("/v1/accounts/priorities/bulk", {
             method: "PUT",
             body: { account_ids: accountIds, priority },
-        });
-        return res.accounts;
-    },
-    async reorderAccounts(accountIds: string[]): Promise<Account[]> {
-        const res = await request<{ accounts: Account[] }>("/v1/accounts/priorities", {
-            method: "PUT",
-            body: { account_ids: accountIds },
         });
         return res.accounts;
     },
@@ -524,19 +459,6 @@ export const api = {
     },
     deletePreset(id: string) {
         return request<unknown>(`/v1/presets/${id}`, { method: "DELETE" });
-    },
-    async assignUserPreset(userId: string, presetId: string): Promise<User> {
-        const res = await request<{ user: User }>(`/v1/users/${userId}/preset`, {
-            method: "PUT",
-            body: { preset_id: presetId },
-        });
-        return res.user;
-    },
-    async clearUserPresetOverride(userId: string, field: string): Promise<User> {
-        const res = await request<{ user: User }>(`/v1/users/${userId}/preset-overrides/${field}`, {
-            method: "DELETE",
-        });
-        return res.user;
     },
     async createUser(
         name: string,

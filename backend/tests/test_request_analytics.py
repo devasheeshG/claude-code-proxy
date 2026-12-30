@@ -2,8 +2,6 @@ import json
 import uuid
 from datetime import datetime, timedelta, timezone
 
-import pytest
-
 from app.utils.postgres import ProxyEventDb, UsageRecordDb
 from app.utils.postgres.base import SessionFactory
 
@@ -84,38 +82,28 @@ def test_request_history_counts_percentiles_filters_and_bundle(client, admin_hea
     assert daily["points"][0]["median_first_token_ms_by_user"] == {str(ids[0]): 300}
 
 
-@pytest.mark.parametrize(
-    "mode,field", [("request", None), ("agent_run", "codex_root_turn_id"), ("conversation", "codex_thread_id"), ("session", "codex_session_id")]
-)
-def test_event_group_count_and_page_boundaries(client, admin_headers, mode, field):
+def test_event_group_count_and_page_boundaries(client, admin_headers):
     now = datetime.now(timezone.utc)
     with SessionFactory() as db:
         for group in range(3):
             for req in range(2):
                 for step, kind in enumerate(("request.received", "response.completed")):
-                    ids = {key: f"{key}-{group}" for key in ("codex_root_turn_id", "codex_thread_id", "codex_session_id")}
-                    values = dict(
-                        id=uuid.uuid4(),
-                        request_id=f"req_{group}-{req}",
-                        event_type=kind,
-                        created_at=now + timedelta(seconds=group * 10 + req * 2 + step),
-                        metadata_json=json.dumps(ids),
+                    db.add(
+                        ProxyEventDb(
+                            id=uuid.uuid4(),
+                            request_id=f"req_{group}-{req}",
+                            event_type=kind,
+                            created_at=now + timedelta(seconds=group * 10 + req * 2 + step),
+                        )
                     )
-                    for key, value in ids.items():
-                        if hasattr(ProxyEventDb, key):
-                            values[key] = value
-                    db.add(ProxyEventDb(**values))
         db.commit()
-    first = client.get("/api/v1/events", headers=admin_headers, params={"group_by": mode, "limit": 1})
-    assert first.status_code == 200, first.text
-    second = client.get("/api/v1/events", headers=admin_headers, params={"group_by": mode, "limit": 1, "offset": 1})
-    assert second.status_code == 200, second.text
-    assert first.json()["total"] == (6 if mode == "request" else 3)
-    assert len(first.json()["events"]) == (2 if mode == "request" else 4)
-    assert {r["request_id"] for r in first.json()["events"]}.isdisjoint({r["request_id"] for r in second.json()["events"]})
-    beyond = client.get("/api/v1/events", headers=admin_headers, params={"group_by": mode, "limit": 1, "offset": 99})
-    assert beyond.status_code == 200, beyond.text
-    assert beyond.json()["events"] == [] and beyond.json()["total"] == first.json()["total"]
+    params = {"group_by": "request", "limit": 1}
+    first = client.get("/api/v1/events", headers=admin_headers, params=params).json()
+    second = client.get("/api/v1/events", headers=admin_headers, params={**params, "offset": 1}).json()
+    assert first["total"] == 6 and len(first["events"]) == 2
+    assert {r["request_id"] for r in first["events"]}.isdisjoint({r["request_id"] for r in second["events"]})
+    beyond = client.get("/api/v1/events", headers=admin_headers, params={**params, "offset": 99}).json()
+    assert beyond["events"] == [] and beyond["total"] == first["total"]
 
 
 def test_failure_rate_counts_final_event_outcomes_once_and_scopes_to_request_start(client, admin_headers):

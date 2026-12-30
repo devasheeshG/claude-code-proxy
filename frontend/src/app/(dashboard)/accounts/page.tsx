@@ -8,7 +8,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { AlertTriangle, Check, ListChecks } from "lucide-react";
+import { Check, ListChecks } from "lucide-react";
 import { api, ApiError } from "@/lib/api";
 import { Account, EgressTarget, ProviderHealth } from "@/lib/types";
 import { formatCountdown, formatDateTime, formatUsd, tierLabel } from "@/lib/format";
@@ -199,7 +199,6 @@ export default function AccountsPage() {
     const [savingPriority, setSavingPriority] = useState(false);
     const [selectedAccountIds, setSelectedAccountIds] = useState<string[]>([]);
     const [selectionMode, setSelectionMode] = useState(false);
-    const [healthDetailsId, setHealthDetailsId] = useState<string | null>(null);
     const [bulkPriority, setBulkPriority] = useState("1");
     const [applyingBulkPriority, setApplyingBulkPriority] = useState(false);
     const [error, setError] = useState<string | null>(null);
@@ -694,106 +693,6 @@ export default function AccountsPage() {
                                                                             Egress ·{" "}
                                                                             {assignedEgress}
                                                                         </div>
-                                                                        {false &&
-                                                                        acc.provider_health ===
-                                                                            "REAUTH_REQUIRED" ? (
-                                                                            <div
-                                                                                className={`mt-3 rounded-lg border px-3 py-2.5 ${acc.provider_health === "REAUTH_REQUIRED" ? "border-bad-500/30 bg-bad-500/10" : "border-warn-500/30 bg-warn-500/10"}`}
-                                                                            >
-                                                                                <div className="flex items-start gap-2">
-                                                                                    <AlertTriangle
-                                                                                        size={15}
-                                                                                        className={
-                                                                                            acc.provider_health ===
-                                                                                            "REAUTH_REQUIRED"
-                                                                                                ? "text-bad-500 mt-0.5 shrink-0"
-                                                                                                : "text-warn-500 mt-0.5 shrink-0"
-                                                                                        }
-                                                                                        aria-hidden="true"
-                                                                                    />
-                                                                                    <div className="min-w-0 flex-1">
-                                                                                        <div
-                                                                                            className={`text-xs font-semibold ${acc.provider_health === "REAUTH_REQUIRED" ? "text-bad-500" : "text-warn-500"}`}
-                                                                                        >
-                                                                                            {acc.provider_health ===
-                                                                                            "REAUTH_REQUIRED"
-                                                                                                ? "Re-authentication required"
-                                                                                                : "Provider health probe warning"}
-                                                                                        </div>
-                                                                                        <p className="text-fog-300 mt-0.5 text-[11px] leading-relaxed">
-                                                                                            {acc.provider_health_message ??
-                                                                                                "The latest provider health check did not complete successfully."}
-                                                                                        </p>
-                                                                                    </div>
-                                                                                    <button
-                                                                                        type="button"
-                                                                                        onClick={() =>
-                                                                                            setHealthDetailsId(
-                                                                                                healthDetailsId ===
-                                                                                                    acc.id
-                                                                                                    ? null
-                                                                                                    : acc.id,
-                                                                                            )
-                                                                                        }
-                                                                                        aria-expanded={
-                                                                                            healthDetailsId ===
-                                                                                            acc.id
-                                                                                        }
-                                                                                        className="text-fog-300 hover:text-fog-100 shrink-0 text-[11px] font-medium underline decoration-dotted underline-offset-2"
-                                                                                    >
-                                                                                        {healthDetailsId ===
-                                                                                        acc.id
-                                                                                            ? "Hide"
-                                                                                            : "Details"}
-                                                                                    </button>
-                                                                                </div>
-                                                                                {healthDetailsId ===
-                                                                                acc.id ? (
-                                                                                    <dl className="border-ink-700/70 mt-2 grid grid-cols-2 gap-x-3 gap-y-2 border-t pt-2 text-[11px]">
-                                                                                        <div>
-                                                                                            <dt className="text-fog-500">
-                                                                                                Reason
-                                                                                            </dt>
-                                                                                            <dd className="text-fog-200 mt-0.5 font-mono">
-                                                                                                {acc.provider_health_code ??
-                                                                                                    "unknown"}
-                                                                                            </dd>
-                                                                                        </div>
-                                                                                        <div>
-                                                                                            <dt className="text-fog-500">
-                                                                                                Failures
-                                                                                            </dt>
-                                                                                            <dd className="text-fog-200 mt-0.5 font-mono tabular-nums">
-                                                                                                {
-                                                                                                    acc.provider_health_failure_count
-                                                                                                }
-                                                                                            </dd>
-                                                                                        </div>
-                                                                                        <div>
-                                                                                            <dt className="text-fog-500">
-                                                                                                Last
-                                                                                                success
-                                                                                            </dt>
-                                                                                            <dd className="text-fog-200 mt-0.5">
-                                                                                                {formatDateTime(
-                                                                                                    acc.provider_health_last_success_at,
-                                                                                                )}
-                                                                                            </dd>
-                                                                                        </div>
-                                                                                        <div>
-                                                                                            <dt className="text-fog-500">
-                                                                                                Checked
-                                                                                            </dt>
-                                                                                            <dd className="text-fog-200 mt-0.5">
-                                                                                                {formatDateTime(
-                                                                                                    acc.provider_health_checked_at,
-                                                                                                )}
-                                                                                            </dd>
-                                                                                        </div>
-                                                                                    </dl>
-                                                                                ) : null}
-                                                                            </div>
-                                                                        ) : null}
                                                                     </div>
                                                                     <div className="flex shrink-0 items-center gap-2">
                                                                         {busy ? <Spinner /> : null}

@@ -31,7 +31,7 @@ def list_events(
     start: Optional[datetime] = None,
     end: Optional[datetime] = None,
     model: Optional[str] = None,
-    group_by: Optional[Literal["request", "agent_run", "conversation", "session"]] = None,
+    group_by: Optional[Literal["request"]] = None,
     _: str = Depends(security.require_admin),
     db: Session = Depends(get_db),
 ) -> ProxyEventPage:  # noqa: B008
@@ -63,13 +63,7 @@ def list_events(
         # Page complete top-level groups. The UI then nests their request IDs
         # and lifecycle events, so changing the selector never flattens the
         # hierarchy or splits one group across pages.
-        group_column = {
-            "request": ProxyEventDb.request_id,
-            "agent_run": cast(ProxyEventDb.metadata_json, JSON)["codex_root_turn_id"].as_string(),
-            "conversation": cast(ProxyEventDb.metadata_json, JSON)["codex_thread_id"].as_string(),
-            "session": cast(ProxyEventDb.metadata_json, JSON)["codex_session_id"].as_string(),
-        }[group_by]
-        group_key = func.coalesce(group_column, ProxyEventDb.request_id)
+        group_key = ProxyEventDb.request_id
         groups = query.with_entities(
             group_key.label("group_key"),
             func.max(ProxyEventDb.created_at).label("latest_at"),

@@ -348,9 +348,6 @@ _CAPACITY_PHRASES = (
     "temporarily overloaded",
 )
 _FAIL_MARKERS = (
-    "response.failed",
-    '"status":"failed"',
-    '"status": "failed"',
     '"type":"error"',
     '"type": "error"',
 )
@@ -361,9 +358,6 @@ _OUTPUT_DELTA_MARKERS = (
     "content_block_delta",
     "output_text.delta",
     "content_part.delta",
-    "response.function_call_arguments.delta",
-    "response.reasoning_summary_text.delta",
-    "response.reasoning_text.delta",
 )
 _SUCCESS_MARKERS = ("message_stop",)
 

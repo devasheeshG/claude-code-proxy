@@ -338,9 +338,8 @@ export default function WidgetsPage() {
                                 Drag the wide widget where you want it.
                             </li>
                             <li>
-                                Rainmeter fetches usage every minute; the reset countdown
-                                updates each second. Keep Rainmeter running for the widget to stay
-                                visible.
+                                Rainmeter fetches usage every minute; the reset countdown updates
+                                each second. Keep Rainmeter running for the widget to stay visible.
                             </li>
                         </ol>
                     )}

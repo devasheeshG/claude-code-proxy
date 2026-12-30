@@ -212,13 +212,6 @@ def sync_client(target: EgressTarget, timeout: float | httpx.Timeout, grant_host
     return httpx.Client(timeout=timeout)
 
 
-def provider_call_kwargs(target: EgressTarget | None) -> dict[str, EgressTarget]:
-    """Only pass an override when the target changes the historical direct path."""
-    if target is None or target.kind == "direct":
-        return {}
-    return {"egress_target": target}
-
-
 class EgressPool:
     def __init__(self, targets: tuple[EgressTarget, ...]) -> None:
         self._targets = targets
@@ -287,9 +280,3 @@ def get_pool() -> EgressPool:
             if _pool is None:
                 _pool = EgressPool.from_settings()
     return _pool
-
-
-def reset_pool_for_tests() -> None:
-    global _pool
-    with _pool_lock:
-        _pool = None

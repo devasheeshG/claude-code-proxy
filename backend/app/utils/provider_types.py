@@ -14,7 +14,6 @@ ANTHROPIC = "anthropic"
 COMPATIBLE = "anthropic_compatible"
 AZURE = "azure"
 BEDROCK = "bedrock"
-PROVIDER_TYPES = (ANTHROPIC, COMPATIBLE, AZURE, BEDROCK)
 # Neither cloud lists what a key can actually call, so the admin names the models.
 MAPPED_TYPES = frozenset({AZURE, BEDROCK})
 

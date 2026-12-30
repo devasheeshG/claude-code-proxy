@@ -33,7 +33,7 @@ def test_request_pages_keep_lifecycle_together_and_respect_filters(client, admin
     details = client.get("/api/v1/events?request_id=req_new", headers=admin_headers).json()
     assert details["total"] == 3 and len(details["events"]) == 3
     assert client.get("/api/v1/events?group_by=request&model=unknown", headers=admin_headers).json()["total"] == 0
-    # Other grouping views retain the original event-based pagination.
+    # Without grouping, pagination is by event.
     raw = client.get("/api/v1/events?limit=1", headers=admin_headers).json()
     assert raw["total"] == 6 and len(raw["events"]) == 1
 
@@ -93,12 +93,7 @@ def test_server_summaries_nest_requests_without_transferring_history(client, adm
     with SessionFactory() as db:
         for index in range(4):
             for step in range(30):
-                context = {
-                    "model": "test-model",
-                    "codex_root_turn_id": f"turn-{index // 2}",
-                    "codex_thread_id": "thread",
-                    "codex_session_id": "session",
-                }
+                context = {"model": "test-model"}
                 values = dict(
                     id=uuid.uuid4(),
                     request_id=f"req_{index}",
@@ -110,20 +105,16 @@ def test_server_summaries_nest_requests_without_transferring_history(client, adm
         unrelated = {**values, "id": uuid.uuid4(), "request_id": "req_unrelated", "metadata_json": json.dumps({**context, "model": "other-model"})}
         db.add(ProxyEventDb(**unrelated))
         db.commit()
-    params = {"group_by": "agent_run", "summaries": True, "limit": 1, "model": "test-model"}
+    params = {"group_by": "request", "summaries": True, "limit": 1, "model": "test-model"}
     response = client.get("/api/v1/events", params=params, headers=admin_headers)
     assert response.status_code == 200
     page = response.json()
-    assert page["total"] == 2
-    assert len(page["events"]) == 2  # 60 lifecycle rows stay on the server
-    assert page["groups"][0]["key"] == "turn-1"
-    assert [r["request_id"] for r in page["groups"][0]["requests"]] == ["req_3", "req_2"]
-    assert all(r["event_count"] == 30 for r in page["groups"][0]["requests"])
+    assert page["total"] == 4
+    assert len(page["events"]) == 1  # 30 lifecycle rows stay on the server
+    assert [r["request_id"] for r in page["groups"][0]["requests"]] == ["req_3"]
+    assert page["groups"][0]["requests"][0]["event_count"] == 30
     next_page = client.get("/api/v1/events", params={**params, "offset": 1}, headers=admin_headers).json()
-    assert next_page["groups"][0]["key"] == "turn-0"
-    for group_by in ("conversation", "session", "request"):
-        result = client.get("/api/v1/events", params={**params, "group_by": group_by}, headers=admin_headers).json()
-        assert result["total"] == (4 if group_by == "request" else 1)
+    assert next_page["groups"][0]["key"] == "req_2"
     details = client.get("/api/v1/events", params={"request_id": "req_3", "chronological": True}, headers=admin_headers).json()
     assert len(details["events"]) == 30
     assert [e["created_at"] for e in details["events"]] == sorted(e["created_at"] for e in details["events"])

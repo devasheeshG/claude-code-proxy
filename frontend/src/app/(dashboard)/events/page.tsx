@@ -15,7 +15,7 @@ import { RangePicker } from "@/components/RangePicker";
 import { UserFilter } from "@/components/UserFilter";
 import { EventTypeFilter } from "@/components/EventTypeFilter";
 import { RequestCaptureOverlay } from "@/components/RequestCaptureOverlay";
-import { Button, Pagination, SelectMenu, StatusToggle, TextInput } from "@/components/ui";
+import { Button, Pagination, StatusToggle, TextInput } from "@/components/ui";
 import { formatCompactNumber, formatDateTime } from "@/lib/format";
 
 const EVENT_TYPES = [
@@ -40,8 +40,6 @@ const EVENT_TYPES = [
     "response.failed",
     "response.interrupted",
 ];
-const GROUP_BY_OPTIONS = ["agent_run", "conversation", "session"] as const;
-type GroupBy = "request" | (typeof GROUP_BY_OPTIONS)[number];
 const PAGE_SIZE_OPTIONS = [25, 50, 75, 100] as const;
 const DEFAULT_PAGE_SIZE = 25;
 const AUTO_REFRESH_KEY = "dashboard_auto_refresh";
@@ -108,13 +106,6 @@ function displayModel(metadata: Record<string, unknown>): string {
         : compact(effective);
 }
 
-function groupByLabel(groupBy: GroupBy): string {
-    if (groupBy === "agent_run") return "Agent run";
-    if (groupBy === "conversation") return "Conversation";
-    if (groupBy === "session") return "Codex session";
-    return "Individual requests";
-}
-
 function CacheReadMetric({ cached, input }: { cached: unknown; input: unknown }) {
     if (cached == null || input == null) return <>—</>;
     const cachedTokens = Number(cached);
@@ -152,16 +143,9 @@ export default function EventsPage() {
             ? pageSizeValue
             : DEFAULT_PAGE_SIZE;
         const page = Number.isInteger(pageValue) && pageValue > 0 ? pageValue : 1;
-        const rawGroupBy = params.get("groupBy");
-        const groupBy: GroupBy = GROUP_BY_OPTIONS.includes(
-            rawGroupBy as (typeof GROUP_BY_OPTIONS)[number],
-        )
-            ? (rawGroupBy as GroupBy)
-            : "request";
         return {
             pageSize,
             offset: (page - 1) * pageSize,
-            groupBy,
             eventType: params.get("event") ?? "",
             model: params.get("model") ?? "",
             userId: params.get("user") || null,
@@ -174,7 +158,6 @@ export default function EventsPage() {
     const [userId, setUserId] = useState<string | null>(null);
     const [eventType, setEventType] = useState("");
     const [model, setModel] = useState("");
-    const [groupBy, setGroupBy] = useState<GroupBy>("request");
     const [groups, setGroups] = useState<EventGroup[]>([]);
     const [requestDetails, setRequestDetails] = useState<Record<string, ProxyEvent[]>>({});
     const pendingDetails = useRef(new Set<string>());
@@ -218,7 +201,7 @@ export default function EventsPage() {
                     end,
                     undefined,
                     model || undefined,
-                    groupBy,
+                    "request",
                 )
                 .then((page) => {
                     if (requestId !== eventRequestId.current) return;
@@ -236,7 +219,7 @@ export default function EventsPage() {
                     if (requestId === eventRequestId.current) setLoading(false);
                 });
         },
-        [eventRange, eventType, groupBy, model, pageSize, userId],
+        [eventRange, eventType, model, pageSize, userId],
     );
     const toggleRequest = async (requestId: string) => {
         if (expandedRequests.has(requestId)) {
@@ -338,7 +321,6 @@ export default function EventsPage() {
         setUserId(query.userId);
         setEventType(query.eventType);
         setModel(query.model);
-        setGroupBy(query.groupBy);
         setPageSize(query.pageSize);
         setOffset(query.offset);
         setQueryHydrated(true);
@@ -472,29 +454,6 @@ export default function EventsPage() {
                     idPrefix="event-model-options"
                     showArrow={false}
                 />
-                <div className="min-w-[220px]">
-                    <span className="text-fog-400 block text-xs">Group by</span>
-                    <SelectMenu
-                        value={groupBy}
-                        options={[
-                            { value: "request", label: "Individual requests" },
-                            { value: "agent_run", label: "Agent run" },
-                            { value: "conversation", label: "Conversation" },
-                            { value: "session", label: "Codex session" },
-                        ]}
-                        onChange={(next) => {
-                            const nextGroupBy = next as GroupBy;
-                            setGroupBy(nextGroupBy);
-                            setOffset(0);
-                            updateUrl({
-                                groupBy: nextGroupBy === "request" ? null : nextGroupBy,
-                                page: "1",
-                            });
-                        }}
-                        ariaLabel="Group events by"
-                        className="mt-1"
-                    />
-                </div>
                 <button
                     onClick={() => {
                         setOffset(0);
@@ -531,7 +490,7 @@ export default function EventsPage() {
                                         "Thinking",
                                         "Mode",
                                         "Account / provider",
-                                        groupBy === "request" ? "Request / event" : "Event",
+                                        "Request / event",
                                         "Input",
                                         "Output",
                                         "TPS",
@@ -552,28 +511,7 @@ export default function EventsPage() {
                             <tbody>
                                 {(() => {
                                     const rows: ReactNode[] = [];
-                                    groups.forEach(({ requests, key: topKey }) => {
-                                        if (groupBy !== "request") {
-                                            rows.push(
-                                                <tr
-                                                    key={`group-${topKey}`}
-                                                    className="bg-ink-850 border-ink-700 border-b"
-                                                >
-                                                    <td colSpan={14} className="px-3 py-2 text-xs">
-                                                        <span className="text-fog-200 font-medium">
-                                                            {groupByLabel(groupBy)}
-                                                        </span>
-                                                        <span className="text-fog-500 mx-2">·</span>
-                                                        <span className="text-brand-300 font-mono">
-                                                            {topKey}
-                                                        </span>
-                                                        <span className="text-fog-500 ml-2">
-                                                            · {requests.length} requests
-                                                        </span>
-                                                    </td>
-                                                </tr>,
-                                            );
-                                        }
+                                    groups.forEach(({ requests }) => {
                                         requests.forEach(
                                             ({
                                                 request_id: key,

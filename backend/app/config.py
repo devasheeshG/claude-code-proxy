@@ -54,9 +54,6 @@ DEFAULT_TRANSIENT_UPSTREAM_COOLDOWN_SECONDS = 5
 
 
 class Settings(BaseSettings):
-    # Environment Configuration
-    ENV: str = "production"
-
     # Logging verbosity (DEBUG/INFO/WARNING/ERROR). INFO is the production default; drop to DEBUG only for diagnosis.
     LOG_LEVEL: str = "INFO"
 
