@@ -37,6 +37,12 @@ HAIKU_5_5_LONG_CONTEXT_THRESHOLD = 100_000
 HAIKU_5_5_LONG_CONTEXT_PRICING = {"input": 0.5, "output": 2.5, "cache_write_5m": 0.625, "cache_write_1h": 1.0, "cache_read": 0.05}
 
 _PER_TOKEN = 1_000_000.0
+# Fast mode is twice the standard rate on every model that offers it, cache writes and reads included.
+FAST_MODE_MULTIPLIER = 2.0
+
+
+def mode_multiplier(request_mode: Optional[str]) -> float:
+    return FAST_MODE_MULTIPLIER if request_mode == "fast" else 1.0
 
 
 def rates_for(model: Optional[str]) -> Optional[Dict[str, float]]:

@@ -578,6 +578,7 @@ export default function OverviewPage() {
                                             <th className="px-4 py-3 font-medium">Time</th>
                                             <th className="px-4 py-3 font-medium">Model</th>
                                             <th className="px-4 py-3 font-medium">Thinking</th>
+                                            <th className="px-4 py-3 font-medium">Mode</th>
                                             <th className="px-4 py-3 font-medium">User</th>
                                             <th className="hidden px-4 py-3 font-medium lg:table-cell">
                                                 Key
@@ -624,6 +625,9 @@ export default function OverviewPage() {
                                                 </td>
                                                 <td className="text-fog-300 px-4 py-2.5 text-xs capitalize">
                                                     {r.reasoning_level ?? "—"}
+                                                </td>
+                                                <td className="text-fog-300 px-4 py-2.5 text-xs capitalize">
+                                                    {r.request_mode ?? "—"}
                                                 </td>
                                                 <td className="text-fog-300 px-4 py-2.5 text-xs">
                                                     {r.user_name ?? "—"}

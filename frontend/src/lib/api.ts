@@ -36,6 +36,7 @@ import {
     User,
     Preset,
     ThinkingMode,
+    RequestMode,
 } from "./types";
 
 // Serialise filter params (range bounds + optional user) to query params,
@@ -555,8 +556,10 @@ export const api = {
             preset_id?: string | null;
             allowed_models?: string[] | null;
             allowed_thinking_modes?: ThinkingMode[];
+            allowed_request_modes?: RequestMode[];
             model_thinking_levels?: Record<string, ThinkingLevel[]>;
             model_thinking_modes?: Record<string, ThinkingMode[]>;
+            model_request_modes?: Record<string, RequestMode[]>;
         } = {},
     ): Promise<User> {
         const res = await request<{ user: User }>("/v1/users", {
@@ -578,8 +581,10 @@ export const api = {
                 preset_id: opts.preset_id,
                 allowed_models: opts.allowed_models,
                 allowed_thinking_modes: opts.allowed_thinking_modes,
+                allowed_request_modes: opts.allowed_request_modes,
                 model_thinking_levels: opts.model_thinking_levels,
                 model_thinking_modes: opts.model_thinking_modes,
+                model_request_modes: opts.model_request_modes,
             },
         });
         return res.user;
@@ -605,8 +610,10 @@ export const api = {
             allowed_thinking_levels?: ThinkingLevel[];
             allowed_models?: string[] | null;
             allowed_thinking_modes?: ThinkingMode[];
+            allowed_request_modes?: RequestMode[];
             model_thinking_levels?: Record<string, ThinkingLevel[]>;
             model_thinking_modes?: Record<string, ThinkingMode[]>;
+            model_request_modes?: Record<string, RequestMode[]>;
         },
     ): Promise<User> {
         const res = await request<{ user: User }>(`/v1/users/${id}`, {

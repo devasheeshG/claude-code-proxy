@@ -177,6 +177,7 @@ def list_events(
                 "duration_ms": usage_row.duration_ms,
                 "tokens_per_second": usage_row.tokens_per_second,
                 "reasoning_level": usage_row.reasoning_level,
+                "request_mode": usage_row.request_mode,
             }
             reported = usage_row.usage_reported
             if reported is None:

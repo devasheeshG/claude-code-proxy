@@ -29,6 +29,8 @@ class PresetPayload(BaseModel):
     model_overrides: dict[str, str] = Field(default_factory=dict)
     model_thinking_levels: dict[str, list[str]] = Field(default_factory=dict)
     model_thinking_modes: dict[str, list[str]] = Field(default_factory=dict)
+    allowed_request_modes: list[request_policy.RequestMode] = Field(default_factory=lambda: list(request_policy.ALL_REQUEST_MODES), min_length=1)
+    model_request_modes: dict[str, list[request_policy.RequestMode]] = Field(default_factory=dict)
 
     @field_validator("name")
     @classmethod
@@ -71,6 +73,11 @@ class PresetPayload(BaseModel):
     def check_mode_matrix(cls, value):
         return _normalize_model_matrix(value, THINKING_MODES)
 
+    @field_validator("model_request_modes", mode="before")
+    @classmethod
+    def check_request_mode_matrix(cls, value):
+        return _normalize_model_matrix(value, request_policy.ALL_REQUEST_MODES)
+
 
 def _data(row):
     return {
@@ -84,6 +91,8 @@ def _data(row):
         "model_overrides": request_policy.decode_model_overrides(row.model_overrides_json),
         "model_thinking_levels": json.loads(row.model_thinking_levels_json or "{}"),
         "model_thinking_modes": json.loads(row.model_thinking_modes_json or "{}"),
+        "allowed_request_modes": json.loads(row.allowed_request_modes_json),
+        "model_request_modes": json.loads(row.model_request_modes_json or "{}"),
     }
 
 
@@ -98,6 +107,8 @@ def _write(row, payload):
     row.model_overrides_json = request_policy.encode_model_overrides(payload.model_overrides)
     row.model_thinking_levels_json = json.dumps(payload.model_thinking_levels, separators=(",", ":"))
     row.model_thinking_modes_json = json.dumps(payload.model_thinking_modes, separators=(",", ":"))
+    row.allowed_request_modes_json = json.dumps(list(dict.fromkeys(payload.allowed_request_modes)), separators=(",", ":"))
+    row.model_request_modes_json = json.dumps(payload.model_request_modes, separators=(",", ":"))
 
 
 @router.get("")

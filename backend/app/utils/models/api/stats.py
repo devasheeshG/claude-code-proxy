@@ -59,6 +59,7 @@ class UsageRecord(BaseModel):
     tokens_per_second: Optional[float] = None
     cache_ttl: Optional[str]  # "1h" / "5m" / None -- the prompt-cache TTL this request wrote to, for display.
     reasoning_level: Optional[str]
+    request_mode: Optional[str] = None
     cost_usd: float  # API-equivalent cost of this request (what it would cost on the pay-as-you-go API).
     status_code: Optional[int]
     created_at: datetime
@@ -102,6 +103,7 @@ class UsageRecord(BaseModel):
             tokens_per_second=getattr(record_db, "tokens_per_second", None),
             cache_ttl=cache_ttl,
             reasoning_level=record_db.reasoning_level,
+            request_mode=record_db.request_mode,
             cost_usd=(float(record_db.billed_cost_usd) if record_db.billed_cost_usd is not None else pricing.cost_for_record(record_db)),
             status_code=record_db.status_code,
             created_at=record_db.created_at,

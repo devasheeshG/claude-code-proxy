@@ -14,13 +14,22 @@ import {
     DEFAULT_FALLBACK_MODEL_POLICY,
     FallbackModelPolicyEditor,
 } from "@/components/FallbackModelPolicyEditor";
-import { ApiKey, THINKING_LEVELS, ThinkingLevel, ThinkingMode, User, Preset } from "@/lib/types";
+import {
+    ApiKey,
+    THINKING_LEVELS,
+    ThinkingLevel,
+    ThinkingMode,
+    User,
+    Preset,
+    RequestMode,
+} from "@/lib/types";
 import {
     ModelAccessEditor,
     ModelRewritesEditor,
     ModelRulesEditor,
     PresetsPanel,
     ThinkingModesEditor,
+    RequestModesEditor,
 } from "@/components/presets-panel";
 import { formatDateTime, formatNumber, formatTokens } from "@/lib/format";
 import {
@@ -180,6 +189,8 @@ const PRESET_OVERRIDE_LABELS: Record<string, string> = {
     model_overrides: "Model rewrites overridden",
     model_thinking_levels: "Per-model thinking overridden",
     model_thinking_modes: "Per-model modes overridden",
+    allowed_request_modes: "Request modes overridden",
+    model_request_modes: "Per-model request modes overridden",
 };
 
 function PolicyBadges({ user, presetName }: { user: User; presetName?: string }) {
@@ -215,6 +226,10 @@ function UserPolicyFields({
     onThinkingLevels,
     thinkingModes,
     onThinkingModes,
+    requestModes,
+    onRequestModes,
+    modelRequestModes,
+    onModelRequestModes,
     modelOverrides,
     onModelOverrides,
     modelLevels,
@@ -234,6 +249,10 @@ function UserPolicyFields({
     onThinkingLevels: (value: ThinkingLevel[]) => void;
     thinkingModes: ThinkingMode[];
     onThinkingModes: (value: ThinkingMode[]) => void;
+    requestModes: RequestMode[];
+    onRequestModes: (value: RequestMode[]) => void;
+    modelRequestModes: Record<string, RequestMode[]>;
+    onModelRequestModes: (value: Record<string, RequestMode[]>) => void;
     modelOverrides: Record<string, string>;
     onModelOverrides: (value: Record<string, string>) => void;
     modelLevels: Record<string, ThinkingLevel[]>;
@@ -281,6 +300,12 @@ function UserPolicyFields({
                     <ThinkingModesEditor value={thinkingModes} onChange={onThinkingModes} />
                 </div>
             )}
+            {show("allowed_request_modes") && (
+                <div className="space-y-2">
+                    <div className="text-fog-300 text-xs font-medium">Allowed request modes</div>
+                    <RequestModesEditor value={requestModes} onChange={onRequestModes} />
+                </div>
+            )}
             {show("model_overrides") && (
                 <div className="space-y-2">
                     <div className="text-fog-300 text-xs font-medium">Model rewrites</div>
@@ -291,9 +316,11 @@ function UserPolicyFields({
                     />
                 </div>
             )}
-            {(show("model_thinking_levels") || show("model_thinking_modes")) && (
+            {(show("model_thinking_levels") ||
+                show("model_thinking_modes") ||
+                show("model_request_modes")) && (
                 <div className="space-y-2">
-                    <div className="text-fog-300 text-xs font-medium">Per-model thinking rules</div>
+                    <div className="text-fog-300 text-xs font-medium">Per-model rules</div>
                     <ModelRulesEditor
                         models={modelOptions}
                         levels={modelLevels}
@@ -302,6 +329,9 @@ function UserPolicyFields({
                         onModes={onModelModes}
                         showLevels={show("model_thinking_levels")}
                         showModes={show("model_thinking_modes")}
+                        requestModes={modelRequestModes}
+                        onRequestModes={onModelRequestModes}
+                        showRequestModes={show("model_request_modes")}
                     />
                 </div>
             )}
@@ -1241,6 +1271,12 @@ function CreateUserModal({
     const [modelLevels, setModelLevels] = useState<Record<string, ThinkingLevel[]>>(
         presets[0]?.model_thinking_levels ?? {},
     );
+    const [requestModes, setRequestModes] = useState<RequestMode[]>(
+        presets[0]?.allowed_request_modes ?? ["standard", "fast"],
+    );
+    const [modelRequestModes, setModelRequestModes] = useState<Record<string, RequestMode[]>>(
+        presets[0]?.model_request_modes ?? {},
+    );
     const [modelModes, setModelModes] = useState<Record<string, ThinkingMode[]>>(
         presets[0]?.model_thinking_modes ?? {},
     );
@@ -1272,6 +1308,8 @@ function CreateUserModal({
                           allowed_thinking_modes: allowedModes,
                           model_thinking_levels: modelLevels,
                           model_thinking_modes: modelModes,
+                          allowed_request_modes: requestModes,
+                          model_request_modes: modelRequestModes,
                       }
                     : {}),
             });
@@ -1328,6 +1366,8 @@ function CreateUserModal({
                                 setAllowedModes(preset.allowed_thinking_modes);
                                 setModelLevels(preset.model_thinking_levels);
                                 setModelModes(preset.model_thinking_modes);
+                                setRequestModes(preset.allowed_request_modes);
+                                setModelRequestModes(preset.model_request_modes);
                             }
                         }}
                         options={[
@@ -1350,6 +1390,10 @@ function CreateUserModal({
                         onThinkingLevels={setAllowedThinkingLevels}
                         thinkingModes={allowedModes}
                         onThinkingModes={setAllowedModes}
+                        requestModes={requestModes}
+                        onRequestModes={setRequestModes}
+                        modelRequestModes={modelRequestModes}
+                        onModelRequestModes={setModelRequestModes}
                         modelOverrides={modelOverrides}
                         onModelOverrides={setModelOverrides}
                         modelLevels={modelLevels}
@@ -1513,6 +1557,10 @@ function EditUserModal({
     const [modelLevels, setModelLevels] = useState<Record<string, ThinkingLevel[]>>(
         user.model_thinking_levels,
     );
+    const [requestModes, setRequestModes] = useState<RequestMode[]>(user.allowed_request_modes);
+    const [modelRequestModes, setModelRequestModes] = useState<Record<string, RequestMode[]>>(
+        user.model_request_modes,
+    );
     const [modelModes, setModelModes] = useState<Record<string, ThinkingMode[]>>(
         user.model_thinking_modes,
     );
@@ -1564,6 +1612,12 @@ function EditUserModal({
                     : {}),
                 ...(shouldUseOverride("model_thinking_modes")
                     ? { model_thinking_modes: modelModes }
+                    : {}),
+                ...(shouldUseOverride("allowed_request_modes")
+                    ? { allowed_request_modes: requestModes }
+                    : {}),
+                ...(shouldUseOverride("model_request_modes")
+                    ? { model_request_modes: modelRequestModes }
                     : {}),
             });
             onSaved(updated);
@@ -1685,6 +1739,8 @@ function EditUserModal({
                                 setAllowedModes(preset.allowed_thinking_modes);
                                 setModelLevels(preset.model_thinking_levels);
                                 setModelModes(preset.model_thinking_modes);
+                                setRequestModes(preset.allowed_request_modes);
+                                setModelRequestModes(preset.model_request_modes);
                             }
                         }}
                         options={[
@@ -1709,6 +1765,8 @@ function EditUserModal({
                                 ["model_overrides", "Model rewrites"],
                                 ["model_thinking_levels", "Per-model thinking levels"],
                                 ["model_thinking_modes", "Per-model thinking modes"],
+                                ["allowed_request_modes", "Request modes"],
+                                ["model_request_modes", "Per-model request modes"],
                             ] as const
                         ).map(([field, label]) => (
                             <label
@@ -1741,6 +1799,10 @@ function EditUserModal({
                         onThinkingLevels={setAllowedThinkingLevels}
                         thinkingModes={allowedModes}
                         onThinkingModes={setAllowedModes}
+                        requestModes={requestModes}
+                        onRequestModes={setRequestModes}
+                        modelRequestModes={modelRequestModes}
+                        onModelRequestModes={setModelRequestModes}
                         modelOverrides={modelOverrides}
                         onModelOverrides={setModelOverrides}
                         modelLevels={modelLevels}

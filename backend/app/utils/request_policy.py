@@ -3,7 +3,17 @@
 from __future__ import annotations
 
 import json
-from typing import Dict, Optional
+from typing import Dict, Literal, Mapping, Optional
+
+RequestMode = Literal["standard", "fast"]
+ALL_REQUEST_MODES: tuple[str, ...] = ("standard", "fast")
+DEFAULT_REQUEST_MODES_JSON = json.dumps(ALL_REQUEST_MODES, separators=(",", ":"))
+
+
+def request_mode_from_request(body: Mapping) -> str:
+    """Claude opts into fast mode with `speed: "fast"`; everything else is standard."""
+    speed = body.get("speed")
+    return "fast" if isinstance(speed, str) and speed.strip().lower() == "fast" else "standard"
 
 
 def normalize_model_overrides(values: object) -> Dict[str, str]:

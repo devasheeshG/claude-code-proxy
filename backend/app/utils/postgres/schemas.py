@@ -21,6 +21,7 @@ from sqlalchemy import (
 )
 
 from app import config
+from app.utils import request_policy
 from app.utils.models.api import AccountStatus, ProviderHealth
 from app.utils.thinking import THINKING_LEVELS
 
@@ -143,6 +144,10 @@ class UserDb(DatabaseBase):
         Text, nullable=False, default='["disabled","enabled","adaptive"]', server_default='["disabled","enabled","adaptive"]'
     )
     model_thinking_modes_json = Column(Text, nullable=False, default="{}", server_default="{}")
+    allowed_request_modes_json = Column(
+        Text, nullable=False, default=request_policy.DEFAULT_REQUEST_MODES_JSON, server_default=request_policy.DEFAULT_REQUEST_MODES_JSON
+    )
+    model_request_modes_json = Column(Text, nullable=False, default="{}", server_default="{}")
     created_at = Column(DateTime(timezone=True), nullable=False)
     last_used_at = Column(DateTime(timezone=True), nullable=True)
 
@@ -168,6 +173,8 @@ class PresetDb(DatabaseBase):
     model_thinking_levels_json = Column(Text, nullable=False, server_default="{}")
     allowed_thinking_modes_json = Column(Text, nullable=False, server_default='["disabled","enabled","adaptive"]')
     model_thinking_modes_json = Column(Text, nullable=False, server_default="{}")
+    allowed_request_modes_json = Column(Text, nullable=False, server_default=request_policy.DEFAULT_REQUEST_MODES_JSON)
+    model_request_modes_json = Column(Text, nullable=False, server_default="{}")
     created_at = Column(DateTime(timezone=True), nullable=False)
 
 
@@ -307,6 +314,7 @@ class UsageRecordDb(DatabaseBase):
     cache_creation_5m_input_tokens = Column(BigInteger, nullable=False, server_default="0")
     cache_creation_1h_input_tokens = Column(BigInteger, nullable=False, server_default="0")
     reasoning_level = Column(VARCHAR, nullable=True)
+    request_mode = Column(VARCHAR, nullable=True)  # NULL: recorded before modes were tracked.
     status_code = Column(Integer, nullable=True)
     request_id = Column(VARCHAR, nullable=True)
     billed_cost_usd = Column(Float, nullable=True)

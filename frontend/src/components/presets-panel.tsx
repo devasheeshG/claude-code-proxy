@@ -7,10 +7,11 @@ import {
     DEFAULT_FALLBACK_MODEL_POLICY,
     FallbackModelPolicyEditor,
 } from "@/components/FallbackModelPolicyEditor";
-import { Preset, ThinkingLevel, ThinkingMode, THINKING_LEVELS } from "@/lib/types";
+import { Preset, RequestMode, ThinkingLevel, ThinkingMode, THINKING_LEVELS } from "@/lib/types";
 import { Button, Field, Modal, SelectMenu, TextInput } from "@/components/ui";
 
 const MODES: ThinkingMode[] = ["disabled", "enabled", "adaptive"];
+const REQUEST_MODES: RequestMode[] = ["standard", "fast"];
 
 function toggle<T extends string>(values: T[], value: T): T[] {
     return values.includes(value) ? values.filter((item) => item !== value) : [...values, value];
@@ -151,28 +152,45 @@ export function ThinkingModesEditor({
     return <Chips values={MODES} selected={value} onChange={onChange} />;
 }
 
+export function RequestModesEditor({
+    value,
+    onChange,
+}: {
+    value: RequestMode[];
+    onChange: (value: RequestMode[]) => void;
+}) {
+    return <Chips values={REQUEST_MODES} selected={value} onChange={onChange} />;
+}
+
 export function ModelRulesEditor({
     models,
     levels,
     modes,
     onLevels,
     onModes,
+    requestModes,
+    onRequestModes,
     showLevels = true,
     showModes = true,
+    showRequestModes = true,
 }: {
     models: string[];
     levels: Record<string, ThinkingLevel[]>;
     modes: Record<string, ThinkingMode[]>;
     onLevels: (value: Record<string, ThinkingLevel[]>) => void;
     onModes: (value: Record<string, ThinkingMode[]>) => void;
+    requestModes: Record<string, RequestMode[]>;
+    onRequestModes: (value: Record<string, RequestMode[]>) => void;
     showLevels?: boolean;
     showModes?: boolean;
+    showRequestModes?: boolean;
 }) {
     const [newModel, setNewModel] = useState("");
     const configured = [
         ...new Set([
             ...(showLevels ? Object.keys(levels) : []),
             ...(showModes ? Object.keys(modes) : []),
+            ...(showRequestModes ? Object.keys(requestModes) : []),
         ]),
     ];
     const remove = (model: string) => {
@@ -182,6 +200,9 @@ export function ModelRulesEditor({
         if (showModes) delete nextModes[model];
         onLevels(nextLevels);
         onModes(nextModes);
+        const nextRequestModes = { ...requestModes };
+        if (showRequestModes) delete nextRequestModes[model];
+        onRequestModes(nextRequestModes);
     };
     return (
         <div className="space-y-3">
@@ -205,6 +226,9 @@ export function ModelRulesEditor({
                     onClick={() => {
                         if (showLevels) onLevels({ ...levels, [newModel]: [...THINKING_LEVELS] });
                         if (showModes) onModes({ ...modes, [newModel]: [...MODES] });
+                        if (showRequestModes) {
+                            onRequestModes({ ...requestModes, [newModel]: [...REQUEST_MODES] });
+                        }
                         setNewModel("");
                     }}
                 >
@@ -246,6 +270,17 @@ export function ModelRulesEditor({
                                 />
                             </Field>
                         )}
+                        {showRequestModes && (
+                            <Field label="Request modes">
+                                <Chips
+                                    values={REQUEST_MODES}
+                                    selected={requestModes[model] ?? REQUEST_MODES}
+                                    onChange={(items) =>
+                                        onRequestModes({ ...requestModes, [model]: items })
+                                    }
+                                />
+                            </Field>
+                        )}
                     </div>
                 </div>
             ))}
@@ -275,6 +310,12 @@ function PresetModal({
         preset?.allowed_thinking_levels ?? [...THINKING_LEVELS],
     );
     const [modes, setModes] = useState<ThinkingMode[]>(preset?.allowed_thinking_modes ?? MODES);
+    const [requestModes, setRequestModes] = useState<RequestMode[]>(
+        preset?.allowed_request_modes ?? REQUEST_MODES,
+    );
+    const [modelRequestModes, setModelRequestModes] = useState<Record<string, RequestMode[]>>(
+        preset?.model_request_modes ?? {},
+    );
     const [redirects, setRedirects] = useState<Record<string, string>>(
         preset?.model_overrides ?? {},
     );
@@ -305,6 +346,8 @@ function PresetModal({
                 allowed_models: allModels ? null : allowedModels,
                 allowed_thinking_levels: levels,
                 allowed_thinking_modes: modes,
+                allowed_request_modes: requestModes,
+                model_request_modes: modelRequestModes,
                 model_overrides: redirects,
                 model_thinking_levels: useGlobalThinking
                     ? {}
@@ -425,6 +468,9 @@ function PresetModal({
                         <Field label="Allowed thinking modes">
                             <Chips values={MODES} selected={modes} onChange={setModes} />
                         </Field>
+                        <Field label="Allowed request modes">
+                            <RequestModesEditor value={requestModes} onChange={setRequestModes} />
+                        </Field>
                     </div>
                 </section>
                 {!useGlobalThinking && (
@@ -517,8 +563,8 @@ function PresetModal({
                     </div>
                 </section>
                 <Field
-                    label="Per-model thinking rules"
-                    hint="Optional narrower levels and modes per model."
+                    label="Per-model rules"
+                    hint="Optional narrower thinking and request modes per model."
                 >
                     <ModelRulesEditor
                         models={models}
@@ -526,6 +572,8 @@ function PresetModal({
                         modes={modelModes}
                         onLevels={setModelLevels}
                         onModes={setModelModes}
+                        requestModes={modelRequestModes}
+                        onRequestModes={setModelRequestModes}
                         showLevels={false}
                     />
                 </Field>

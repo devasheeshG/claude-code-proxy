@@ -14,15 +14,12 @@ def pool_quota_metrics(accounts, now):
         account for account in accounts if account.status != AccountStatus.DISABLED and account.provider_health != ProviderHealth.REAUTH_REQUIRED
     ]
     usable_accounts = [account for account in accounts if rotation.is_usable(account, now)]
+
     def authenticated(account) -> bool:
         expiry = account.expires_at
         if expiry.tzinfo is None:
             expiry = expiry.replace(tzinfo=timezone.utc)
-        return (
-            account.status != AccountStatus.DISABLED
-            and account.provider_health != ProviderHealth.REAUTH_REQUIRED
-            and expiry > now
-        )
+        return account.status != AccountStatus.DISABLED and account.provider_health != ProviderHealth.REAUTH_REQUIRED and expiry > now
 
     authenticated_accounts = sum(authenticated(account) for account in accounts)
 

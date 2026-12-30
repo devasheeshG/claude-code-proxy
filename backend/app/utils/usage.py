@@ -29,6 +29,8 @@ class Usage:
     cache_creation_5m_input_tokens: int = 0
     cache_creation_1h_input_tokens: int = 0
     reasoning_level: Optional[str] = None
+    speed: Optional[str] = None  # As reported by the upstream, when it says.
+    request_mode: str = "standard"
 
 
 def reasoning_level_from_request(body: Mapping) -> Optional[str]:
@@ -124,6 +126,9 @@ class StreamUsageAccumulator:
             key in u for key in ("input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
         )
 
+        if u.get("speed"):
+            self.usage.speed = u["speed"]
+
         if is_start:
             self.usage.input_tokens = u.get("input_tokens", self.usage.input_tokens) or 0
             self.usage.cache_creation_input_tokens = u.get("cache_creation_input_tokens", self.usage.cache_creation_input_tokens) or 0
@@ -161,6 +166,7 @@ def usage_from_json(body: Mapping, reasoning_level: Optional[str] = None) -> Usa
             cache_creation_5m_input_tokens=ttl_5m,
             cache_creation_1h_input_tokens=ttl_1h,
             reasoning_level=reasoning_level,
+            speed=usage_block.get("speed"),
         )
 
     return Usage(
@@ -202,10 +208,12 @@ def record_usage(
         cache_creation_5m_input_tokens=usage.cache_creation_5m_input_tokens,
         cache_creation_1h_input_tokens=usage.cache_creation_1h_input_tokens,
         reasoning_level=usage.reasoning_level,
+        request_mode=usage.request_mode,
         status_code=status_code,
         request_id=request_id,
         # Freeze API-equivalent cost at request time for both subscriptions and fallbacks.
-        billed_cost_usd=pricing.cost_usd(
+        billed_cost_usd=pricing.mode_multiplier(usage.request_mode)
+        * pricing.cost_usd(
             model=usage.model,
             input_tokens=usage.input_tokens,
             output_tokens=usage.output_tokens,

@@ -202,6 +202,8 @@ def create_user(
         allowed_thinking_modes_json=json.dumps(request.allowed_thinking_modes, separators=(",", ":")),
         model_thinking_levels_json=json.dumps(request.model_thinking_levels, separators=(",", ":")),
         model_thinking_modes_json=json.dumps(request.model_thinking_modes, separators=(",", ":")),
+        allowed_request_modes_json=json.dumps(list(dict.fromkeys(request.allowed_request_modes)), separators=(",", ":")),
+        model_request_modes_json=json.dumps(request.model_request_modes, separators=(",", ":")),
         created_at=datetime.now(timezone.utc),
     )
     if request.preset_id:
@@ -314,6 +316,12 @@ def update_user(
     if "model_thinking_modes" in request.model_fields_set:
         user.model_thinking_modes_json = json.dumps(request.model_thinking_modes or {}, separators=(",", ":"))
         _track_policy_override(db, user, "model_thinking_modes")
+    if request.allowed_request_modes is not None:
+        user.allowed_request_modes_json = json.dumps(list(dict.fromkeys(request.allowed_request_modes)), separators=(",", ":"))
+        _track_policy_override(db, user, "allowed_request_modes")
+    if "model_request_modes" in request.model_fields_set:
+        user.model_request_modes_json = json.dumps(request.model_request_modes or {}, separators=(",", ":"))
+        _track_policy_override(db, user, "model_request_modes")
 
     db.commit()
 

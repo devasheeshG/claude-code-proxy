@@ -11,6 +11,8 @@ POLICY_COLUMNS = {
     "model_overrides": "model_overrides_json",
     "model_thinking_levels": "model_thinking_levels_json",
     "model_thinking_modes": "model_thinking_modes_json",
+    "allowed_request_modes": "allowed_request_modes_json",
+    "model_request_modes": "model_request_modes_json",
 }
 
 

@@ -90,6 +90,7 @@ export interface UsageRecord {
     cache_ttl: "1h" | "5m" | null;
     // Thinking effort requested for this individual message.
     reasoning_level: string | null;
+    request_mode: RequestMode | null;
     // API-equivalent cost of this single request.
     cost_usd: number;
     status_code: number | null;
@@ -382,6 +383,7 @@ export interface AnthropicFallback {
 export const THINKING_LEVELS = ["low", "medium", "high", "max"] as const;
 export type ThinkingLevel = (typeof THINKING_LEVELS)[number];
 export type ThinkingMode = "disabled" | "enabled" | "adaptive";
+export type RequestMode = "standard" | "fast";
 
 export interface Preset {
     fallback_enabled: boolean;
@@ -392,9 +394,11 @@ export interface Preset {
     allowed_models: string[] | null;
     allowed_thinking_levels: ThinkingLevel[];
     allowed_thinking_modes: ThinkingMode[];
+    allowed_request_modes: RequestMode[];
     model_overrides: Record<string, string>;
     model_thinking_levels: Record<string, ThinkingLevel[]>;
     model_thinking_modes: Record<string, ThinkingMode[]>;
+    model_request_modes: Record<string, RequestMode[]>;
 }
 
 export interface User {
@@ -419,8 +423,10 @@ export interface User {
     allowed_thinking_levels: ThinkingLevel[];
     allowed_models: string[] | null;
     allowed_thinking_modes: ThinkingMode[];
+    allowed_request_modes: RequestMode[];
     model_thinking_levels: Record<string, ThinkingLevel[]>;
     model_thinking_modes: Record<string, ThinkingMode[]>;
+    model_request_modes: Record<string, RequestMode[]>;
     preset_id: string | null;
     preset_overrides: string[];
     last_used_at: string | null;

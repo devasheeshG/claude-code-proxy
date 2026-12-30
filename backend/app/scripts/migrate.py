@@ -10,7 +10,7 @@ from alembic.config import Config
 from sqlalchemy import inspect, text
 
 from alembic import command
-from app.utils import egress, provider_types
+from app.utils import egress, provider_types, request_policy
 from app.utils.fallback_model_policy import read_policy
 from app.utils.postgres import AnthropicFallbackDb, PresetDb, ProxyEventDb
 from app.utils.postgres.base import engine, init_database
@@ -92,9 +92,35 @@ def _sync_fallback_provider_types() -> None:
             )
 
 
+def _sync_request_mode_columns() -> None:
+    # One short transaction per table, for the same reason as the policy columns above.
+    columns = {
+        "users": {
+            "allowed_request_modes_json": f"TEXT NOT NULL DEFAULT '{request_policy.DEFAULT_REQUEST_MODES_JSON}'",
+            "model_request_modes_json": "TEXT NOT NULL DEFAULT '{}'",
+        },
+        "presets": {
+            "allowed_request_modes_json": f"TEXT NOT NULL DEFAULT '{request_policy.DEFAULT_REQUEST_MODES_JSON}'",
+            "model_request_modes_json": "TEXT NOT NULL DEFAULT '{}'",
+        },
+        "usage_records": {"request_mode": "VARCHAR"},
+    }
+    for table, wanted in columns.items():
+        with engine.begin() as connection:
+            inspector = inspect(connection)
+            if not inspector.has_table(table):
+                continue
+            missing = set(wanted) - {column["name"] for column in inspector.get_columns(table)}
+            if missing:
+                connection.exec_driver_sql("SET LOCAL lock_timeout = '20s'")
+                for column in sorted(missing):
+                    connection.execute(text(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {column} {wanted[column]}"))
+
+
 def sync_canonical_schema() -> None:
     """Apply additive fields introduced after the migration history was squashed."""
     _sync_fallback_model_policy_columns()
+    _sync_request_mode_columns()
     _sync_fallback_provider_types()
     with engine.begin() as connection:
         inspector = inspect(connection)

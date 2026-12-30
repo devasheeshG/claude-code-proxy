@@ -168,14 +168,15 @@ def test_widget_authenticated_count_excludes_disabled_reauth_and_expired(client,
     from app.utils.models.api import AccountStatus, ProviderHealth
     from app.utils.postgres import AccountDb
     from app.utils.postgres.base import SessionFactory
-    ids=[seed_account(f"count-{i}") for i in range(4)]
+
+    ids = [seed_account(f"count-{i}") for i in range(4)]
     with SessionFactory() as db:
-        rows=[db.get(AccountDb,i) for i in ids]
-        rows[1].status=AccountStatus.DISABLED
-        rows[2].provider_health=ProviderHealth.REAUTH_REQUIRED
-        rows[3].expires_at=datetime.now(timezone.utc)-timedelta(minutes=1)
+        rows = [db.get(AccountDb, i) for i in ids]
+        rows[1].status = AccountStatus.DISABLED
+        rows[2].provider_health = ProviderHealth.REAUTH_REQUIRED
+        rows[3].expires_at = datetime.now(timezone.utc) - timedelta(minutes=1)
         db.commit()
-    token=client.post("/api/v1/widgets/token",headers=admin_headers).json()["token"]
-    data=client.get("/api/v1/widgets/summary",headers={"Authorization":"Bearer "+token}).json()
+    token = client.post("/api/v1/widgets/token", headers=admin_headers).json()["token"]
+    data = client.get("/api/v1/widgets/summary", headers={"Authorization": "Bearer " + token}).json()
     assert data["total_accounts"] == 4
     assert data["authenticated_accounts"] == 1

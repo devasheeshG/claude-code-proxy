@@ -258,11 +258,17 @@ def _build_fallback_headers(incoming, api_key: str, provider_type: str) -> Dict[
     return provider_types.request_headers(provider_type, headers, api_key)
 
 
-def _billed(usage_obj: usage.Usage, response: httpx.Response) -> usage.Usage:
+def _billed(usage_obj: usage.Usage, response: httpx.Response, requested_mode: str) -> usage.Usage:
     """Price and report a renamed model under the client's name, so spend caps still see it."""
     model = response.extensions.get("proxy_billing_model")
     if model:
         usage_obj.model = model
+    if response.extensions.get("proxy_drops_speed"):
+        usage_obj.request_mode = "standard"
+    elif usage_obj.speed:
+        usage_obj.request_mode = "fast" if usage_obj.speed == "fast" else "standard"
+    else:
+        usage_obj.request_mode = requested_mode
     return usage_obj
 
 
@@ -602,6 +608,7 @@ def _archive_usage(request: Request, usage_obj: usage.Usage) -> None:
             "cache_creation_5m_input_tokens": usage_obj.cache_creation_5m_input_tokens,
             "cache_creation_1h_input_tokens": usage_obj.cache_creation_1h_input_tokens,
             "reasoning_level": usage_obj.reasoning_level,
+            "request_mode": usage_obj.request_mode,
         },
     )
 
@@ -650,6 +657,7 @@ async def _send_fallback(connection, request: Request, url: str, body: bytes, fa
         await candidate.aclose()
         connection = egress.get_pool().acquire(fallback.egress_target_id, priority=priority, grant_host=anthropic_fallbacks.host(fallback))
     candidate.extensions["proxy_billing_model"] = billing_model
+    candidate.extensions["proxy_drops_speed"] = fallback.provider_type in provider_types.MAPPED_TYPES
     return candidate
 
 
@@ -670,6 +678,8 @@ async def proxy_messages(
     requested_thinking_level = None
     requested_model = None
     request_model = None
+    request_mode = "standard"
+    parsed_request = None
     try:
         parsed_request = json.loads(body)
         if isinstance(parsed_request, dict):
@@ -677,6 +687,7 @@ async def proxy_messages(
             request_model = requested_model
             request_reasoning = usage.reasoning_level_from_request(parsed_request)
             requested_thinking_level = thinking_level_from_request(parsed_request)
+            request_mode = request_policy.request_mode_from_request(parsed_request)
     except (json.JSONDecodeError, UnicodeDecodeError):
         pass
 
@@ -736,7 +747,14 @@ async def proxy_messages(
             status_code=status.HTTP_403_FORBIDDEN,
             detail=f"Thinking level '{requested_thinking_level}' is not allowed for this user.",
         )
+    if request_mode not in json.loads(user.allowed_request_modes_json):
+        raise HTTPException(status_code=403, detail=f"{request_mode.capitalize()} request mode is not allowed for this user.")
+    model_request_modes = json.loads(user.model_request_modes_json or "{}")
+    requested_id = requested_model.strip().lower() if isinstance(requested_model, str) else ""
+    if requested_id in model_request_modes and request_mode not in model_request_modes[requested_id]:
+        raise HTTPException(status_code=403, detail=f"{request_mode.capitalize()} request mode is not allowed for model '{requested_id}'.")
     request.state.proxy_event_context = {
+        "request_mode": request_mode,
         "model": request_model,
         "requested_model": requested_model,
         "thinking_level": requested_thinking_level or request_reasoning,
@@ -1292,7 +1310,7 @@ async def proxy_messages(
                 )
             except (json.JSONDecodeError, ValueError):
                 pass
-            parsed_usage = _billed(parsed_usage, resp)
+            parsed_usage = _billed(parsed_usage, resp, request_mode)
             _archive_usage(request, parsed_usage)
             _record_usage_safe(
                 user_id,
@@ -1325,7 +1343,7 @@ async def proxy_messages(
                 accumulator.observe_output(chunk)
                 yield _restore_requested_model_in_sse_frame(chunk, requested_model)
         finally:
-            captured_usage = _billed(accumulator.result(), resp)
+            captured_usage = _billed(accumulator.result(), resp, request_mode)
             succeeded = accumulator.completed and not accumulator.failed
             _emit_event(
                 request,
