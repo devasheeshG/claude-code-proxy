@@ -2,12 +2,14 @@
 # Description: Normalize the former schema-equivalent Alembic head, then upgrade to the canonical head.
 
 import json
+import time
 import uuid
 from collections import Counter
 from datetime import datetime, timezone
 
 from alembic.config import Config
 from sqlalchemy import bindparam, inspect, text
+from sqlalchemy.exc import OperationalError
 
 from alembic import command
 from app.utils import egress, provider_types, request_policy
@@ -124,15 +126,26 @@ def _default_unpinned_egress(connection, table: str, target_id: str) -> None:
     connection.execute(statement.bindparams(bindparam("usable", expanding=True)), {"target_id": target_id, "usable": usable})
 
 
-def _sync_input_limit_columns() -> None:
-    """Add the per-request input limit. Existing users and presets start without one."""
+def _sync_input_limit_columns(attempts: int = 200) -> None:
+    """Add the per-request input limit. Existing users and presets start without one.
+
+    Streaming requests hold their transaction open, so wait for a gap in short tries:
+    a long lock wait would stall every new query queued behind it.
+    """
     for table in ("users", "presets"):
-        with engine.begin() as connection:
-            inspector = inspect(connection)
-            if not inspector.has_table(table) or "max_input_tokens" in {column["name"] for column in inspector.get_columns(table)}:
-                continue
-            connection.exec_driver_sql("SET LOCAL lock_timeout = '20s'")
-            connection.execute(text(f"ALTER TABLE {table} ADD COLUMN max_input_tokens INTEGER"))
+        for attempt in range(1, attempts + 1):
+            try:
+                with engine.begin() as connection:
+                    inspector = inspect(connection)
+                    if not inspector.has_table(table) or "max_input_tokens" in {column["name"] for column in inspector.get_columns(table)}:
+                        break
+                    connection.exec_driver_sql("SET LOCAL lock_timeout = '1s'")
+                    connection.execute(text(f"ALTER TABLE {table} ADD COLUMN max_input_tokens INTEGER"))
+                    break
+            except OperationalError as exc:
+                if getattr(exc.orig, "pgcode", None) != "55P03" or attempt == attempts:
+                    raise
+                time.sleep(2)
 
 
 def sync_canonical_schema() -> None:
