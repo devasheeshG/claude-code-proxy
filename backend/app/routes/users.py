@@ -198,6 +198,7 @@ def create_user(
         model_thinking_modes_json=json.dumps(request.model_thinking_modes, separators=(",", ":")),
         allowed_request_modes_json=json.dumps(list(dict.fromkeys(request.allowed_request_modes)), separators=(",", ":")),
         model_request_modes_json=json.dumps(request.model_request_modes, separators=(",", ":")),
+        max_input_tokens=request.max_input_tokens or None,
         created_at=datetime.now(timezone.utc),
     )
     if request.preset_id:
@@ -316,6 +317,9 @@ def update_user(
     if "model_request_modes" in request.model_fields_set:
         user.model_request_modes_json = json.dumps(request.model_request_modes or {}, separators=(",", ":"))
         _track_policy_override(db, user, "model_request_modes")
+    if "max_input_tokens" in request.model_fields_set:
+        user.max_input_tokens = request.max_input_tokens or None
+        _track_policy_override(db, user, "max_input_tokens")
 
     db.commit()
 

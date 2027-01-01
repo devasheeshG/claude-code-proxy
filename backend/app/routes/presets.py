@@ -31,6 +31,7 @@ class PresetPayload(BaseModel):
     model_thinking_modes: dict[str, list[str]] = Field(default_factory=dict)
     allowed_request_modes: list[request_policy.RequestMode] = Field(default_factory=lambda: list(request_policy.ALL_REQUEST_MODES), min_length=1)
     model_request_modes: dict[str, list[request_policy.RequestMode]] = Field(default_factory=dict)
+    max_input_tokens: int | None = Field(default=None, ge=0, le=10_000_000)
 
     @field_validator("name")
     @classmethod
@@ -93,6 +94,7 @@ def _data(row):
         "model_thinking_modes": json.loads(row.model_thinking_modes_json or "{}"),
         "allowed_request_modes": json.loads(row.allowed_request_modes_json),
         "model_request_modes": json.loads(row.model_request_modes_json or "{}"),
+        "max_input_tokens": row.max_input_tokens,
     }
 
 
@@ -109,6 +111,7 @@ def _write(row, payload):
     row.model_thinking_modes_json = json.dumps(payload.model_thinking_modes, separators=(",", ":"))
     row.allowed_request_modes_json = json.dumps(list(dict.fromkeys(payload.allowed_request_modes)), separators=(",", ":"))
     row.model_request_modes_json = json.dumps(payload.model_request_modes, separators=(",", ":"))
+    row.max_input_tokens = payload.max_input_tokens or None
 
 
 @router.get("")

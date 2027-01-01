@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Plus, SlidersHorizontal, Trash2 } from "lucide-react";
 import { api } from "@/lib/api";
+import { MaxInputTokensField } from "@/components/MaxInputTokensField";
 import {
     DEFAULT_FALLBACK_MODEL_POLICY,
     FallbackModelPolicyEditor,
@@ -325,6 +326,7 @@ function PresetModal({
     const [modelModes, setModelModes] = useState<Record<string, ThinkingMode[]>>(
         preset?.model_thinking_modes ?? {},
     );
+    const [maxInputTokens, setMaxInputTokens] = useState(String(preset?.max_input_tokens ?? ""));
     const [useGlobalThinking, setUseGlobalThinking] = useState(
         !preset || Object.keys(preset.model_thinking_levels).length === 0,
     );
@@ -358,6 +360,7 @@ function PresetModal({
                           ]),
                       ),
                 model_thinking_modes: modelModes,
+                max_input_tokens: maxInputTokens.trim() ? Math.floor(Number(maxInputTokens)) : null,
             };
             if (preset) await api.updatePreset(preset.id, payload);
             else await api.createPreset(payload);
@@ -391,6 +394,7 @@ function PresetModal({
                         models={models}
                     />
                 )}
+                <MaxInputTokensField value={maxInputTokens} onChange={setMaxInputTokens} />
                 <Field label="Preset name">
                     <TextInput
                         value={name}

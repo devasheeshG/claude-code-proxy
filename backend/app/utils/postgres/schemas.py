@@ -148,6 +148,8 @@ class UserDb(DatabaseBase):
         Text, nullable=False, default=request_policy.DEFAULT_REQUEST_MODES_JSON, server_default=request_policy.DEFAULT_REQUEST_MODES_JSON
     )
     model_request_modes_json = Column(Text, nullable=False, default="{}", server_default="{}")
+    # Largest input, in estimated tokens, accepted per request. Null means no limit.
+    max_input_tokens = Column(Integer, nullable=True)
     created_at = Column(DateTime(timezone=True), nullable=False)
     last_used_at = Column(DateTime(timezone=True), nullable=True)
 
@@ -175,6 +177,7 @@ class PresetDb(DatabaseBase):
     model_thinking_modes_json = Column(Text, nullable=False, server_default="{}")
     allowed_request_modes_json = Column(Text, nullable=False, server_default=request_policy.DEFAULT_REQUEST_MODES_JSON)
     model_request_modes_json = Column(Text, nullable=False, server_default="{}")
+    max_input_tokens = Column(Integer, nullable=True)
     created_at = Column(DateTime(timezone=True), nullable=False)
 
 

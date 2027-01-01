@@ -28,6 +28,7 @@ from app.utils import (
     anthropic_fallbacks,
     egress,
     events,
+    input_limit,
     notifications,
     provider_health,
     provider_types,
@@ -658,6 +659,33 @@ async def _send_fallback(connection, request: Request, url: str, body: bytes, fa
     return candidate
 
 
+async def _enforce_input_limit(request: Request, user: UserDb, api_key_id: uuid.UUID, body: object, body_bytes: int) -> Optional[Response]:
+    """Refuse a request whose input is larger than this user may send in one call."""
+    limit = user.max_input_tokens
+    estimated = None
+    if not isinstance(body, dict):
+        message = "This user has an input limit, so the request body must be an uncompressed JSON object."
+    else:
+        if body_bytes * input_limit.MAX_TOKENS_PER_BYTE <= limit:
+            return None
+        estimated = await asyncio.to_thread(input_limit.estimate_tokens, body)
+        if estimated <= limit:
+            return None
+        # Claude Code recognises this wording and compacts the conversation.
+        message = f"prompt is too long: {estimated} tokens > {limit} maximum"
+    _emit_event(
+        request,
+        "request.rejected",
+        user_id=user.id,
+        api_key_id=api_key_id,
+        status_code=status.HTTP_400_BAD_REQUEST,
+        message=message,
+        metadata={"max_input_tokens": limit, "estimated_input_tokens": estimated},
+    )
+    payload = {"type": "error", "error": {"type": "invalid_request_error", "message": message}}
+    return Response(content=json.dumps(payload), status_code=status.HTTP_400_BAD_REQUEST, media_type="application/json")
+
+
 @router.post("/messages")
 @router.post("/messages/count_tokens")
 async def proxy_messages(
@@ -733,7 +761,8 @@ async def proxy_messages(
         model_levels = json.loads(user.model_thinking_levels_json or "{}")
         if requested_model_id in model_levels and requested_thinking_level not in model_levels[requested_model_id]:
             raise HTTPException(status_code=403, detail=f"Thinking level is not allowed for model '{requested_model_id}'.")
-        if effective_model != request_model:
+        # With an input limit, forward exactly what was measured (duplicate JSON keys collapse here).
+        if effective_model != request_model or user.max_input_tokens:
             parsed_request["model"] = effective_model
             body = json.dumps(parsed_request, separators=(",", ":")).encode()
             request_model = effective_model
@@ -758,6 +787,10 @@ async def proxy_messages(
         "user_priority": user.priority,
     }
     _emit_event(request, "request.received", user_id=user_id, api_key_id=api_key_id, metadata={"path": request.url.path, "method": request.method})
+    if user.max_input_tokens and not is_count_tokens:
+        rejection = await _enforce_input_limit(request, user, api_key_id, parsed_request, len(body))
+        if rejection is not None:
+            return rejection
 
     # Per-user limits (across ALL of this user's keys), enforced before opening any upstream connection. Unlike keys,
     # users have no global default -- a null/0 limit means no user-level cap.

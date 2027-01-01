@@ -87,6 +87,7 @@ class User(BaseModel):
     model_thinking_modes: Dict[str, List[ThinkingMode]]
     allowed_request_modes: List[request_policy.RequestMode]
     model_request_modes: Dict[str, List[request_policy.RequestMode]]
+    max_input_tokens: Optional[int]  # null = no limit
     preset_id: Optional[uuid.UUID]
     preset_overrides: List[str]
     last_used_at: Optional[datetime]
@@ -133,6 +134,7 @@ class User(BaseModel):
             model_thinking_modes=json.loads(user_db.model_thinking_modes_json or "{}"),
             allowed_request_modes=json.loads(user_db.allowed_request_modes_json),
             model_request_modes=json.loads(user_db.model_request_modes_json or "{}"),
+            max_input_tokens=user_db.max_input_tokens,
             preset_id=user_db.preset_id,
             preset_overrides=sorted(presets.overridden_fields(user_db)),
             last_used_at=user_db.last_used_at,
@@ -223,6 +225,7 @@ class CreateUserRequest(BaseModel):
     model_thinking_modes: Dict[str, List[ThinkingMode]] = Field(default_factory=dict)
     allowed_request_modes: List[request_policy.RequestMode] = Field(default_factory=lambda: list(request_policy.ALL_REQUEST_MODES), min_length=1)
     model_request_modes: Dict[str, List[request_policy.RequestMode]] = Field(default_factory=dict)
+    max_input_tokens: Optional[int] = Field(default=None, ge=0, le=10_000_000)
 
     @field_validator("model_overrides", mode="before")
     @classmethod
@@ -278,6 +281,7 @@ class UpdateUserRequest(BaseModel):
     model_thinking_modes: Optional[Dict[str, List[ThinkingMode]]] = None
     allowed_request_modes: Optional[List[request_policy.RequestMode]] = Field(default=None, min_length=1)
     model_request_modes: Optional[Dict[str, List[request_policy.RequestMode]]] = None
+    max_input_tokens: Optional[int] = Field(default=None, ge=0, le=10_000_000)  # 0 or null clears it
 
     @field_validator("model_overrides", mode="before")
     @classmethod

@@ -482,6 +482,7 @@ export const api = {
             model_thinking_levels?: Record<string, ThinkingLevel[]>;
             model_thinking_modes?: Record<string, ThinkingMode[]>;
             model_request_modes?: Record<string, RequestMode[]>;
+            max_input_tokens?: number | null;
         } = {},
     ): Promise<User> {
         const res = await request<{ user: User }>("/v1/users", {
@@ -507,6 +508,7 @@ export const api = {
                 model_thinking_levels: opts.model_thinking_levels,
                 model_thinking_modes: opts.model_thinking_modes,
                 model_request_modes: opts.model_request_modes,
+                max_input_tokens: opts.max_input_tokens,
             },
         });
         return res.user;
@@ -536,6 +538,7 @@ export const api = {
             model_thinking_levels?: Record<string, ThinkingLevel[]>;
             model_thinking_modes?: Record<string, ThinkingMode[]>;
             model_request_modes?: Record<string, RequestMode[]>;
+            max_input_tokens?: number | null;
         },
     ): Promise<User> {
         const res = await request<{ user: User }>(`/v1/users/${id}`, {

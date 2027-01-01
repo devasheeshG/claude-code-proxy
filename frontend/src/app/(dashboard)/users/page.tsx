@@ -10,6 +10,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Check, ChevronRight, KeyRound, ListChecks, Pencil, Search, Trash2 } from "lucide-react";
 import { api, API_BASE_URL, ApiError } from "@/lib/api";
 import type { FallbackModelPolicy } from "@/lib/types";
+import { MaxInputTokensField } from "@/components/MaxInputTokensField";
 import {
     DEFAULT_FALLBACK_MODEL_POLICY,
     FallbackModelPolicyEditor,
@@ -191,6 +192,7 @@ const PRESET_OVERRIDE_LABELS: Record<string, string> = {
     model_thinking_modes: "Per-model modes overridden",
     allowed_request_modes: "Request modes overridden",
     model_request_modes: "Per-model request modes overridden",
+    max_input_tokens: "Max input overridden",
 };
 
 function PolicyBadges({ user, presetName }: { user: User; presetName?: string }) {
@@ -203,6 +205,11 @@ function PolicyBadges({ user, presetName }: { user: User; presetName?: string })
         <span className="inline-flex flex-wrap gap-1.5">
             <Badge tone={user.preset_id ? "brand" : "neutral"}>
                 {user.preset_id ? `Preset: ${presetName ?? "Applied"}` : "No preset"}
+            </Badge>
+            <Badge tone="neutral">
+                {user.max_input_tokens
+                    ? `Max input ${formatTokens(user.max_input_tokens)}`
+                    : "No input limit"}
             </Badge>
             {overrideLabels.map((label) => (
                 <Badge key={label} tone="neutral">
@@ -236,6 +243,8 @@ function UserPolicyFields({
     onModelLevels,
     modelModes,
     onModelModes,
+    maxInputTokens,
+    onMaxInputTokens,
 }: {
     modelOptions: string[];
     fallbackEnabled: boolean;
@@ -259,6 +268,8 @@ function UserPolicyFields({
     onModelLevels: (value: Record<string, ThinkingLevel[]>) => void;
     modelModes: Record<string, ThinkingMode[]>;
     onModelModes: (value: Record<string, ThinkingMode[]>) => void;
+    maxInputTokens: string;
+    onMaxInputTokens: (value: string) => void;
 }) {
     const show = (field: string) => !visible || visible.includes(field);
     return (
@@ -280,6 +291,9 @@ function UserPolicyFields({
                     onChange={onFallbackModelPolicy}
                     models={modelOptions}
                 />
+            )}
+            {show("max_input_tokens") && (
+                <MaxInputTokensField value={maxInputTokens} onChange={onMaxInputTokens} />
             )}
             {show("allowed_models") && (
                 <div className="space-y-2">
@@ -1280,6 +1294,9 @@ function CreateUserModal({
     const [modelModes, setModelModes] = useState<Record<string, ThinkingMode[]>>(
         presets[0]?.model_thinking_modes ?? {},
     );
+    const [maxInputTokens, setMaxInputTokens] = useState(
+        String(presets[0]?.max_input_tokens ?? ""),
+    );
     const [submitting, setSubmitting] = useState(false);
     const [error, setError] = useState<string | null>(null);
 
@@ -1310,6 +1327,7 @@ function CreateUserModal({
                           model_thinking_modes: modelModes,
                           allowed_request_modes: requestModes,
                           model_request_modes: modelRequestModes,
+                          max_input_tokens: parseLimitInput(maxInputTokens),
                       }
                     : {}),
             });
@@ -1368,6 +1386,7 @@ function CreateUserModal({
                                 setModelModes(preset.model_thinking_modes);
                                 setRequestModes(preset.allowed_request_modes);
                                 setModelRequestModes(preset.model_request_modes);
+                                setMaxInputTokens(String(preset.max_input_tokens ?? ""));
                             }
                         }}
                         options={[
@@ -1400,6 +1419,8 @@ function CreateUserModal({
                         onModelLevels={setModelLevels}
                         modelModes={modelModes}
                         onModelModes={setModelModes}
+                        maxInputTokens={maxInputTokens}
+                        onMaxInputTokens={setMaxInputTokens}
                     />
                 )}
 
@@ -1564,6 +1585,7 @@ function EditUserModal({
     const [modelModes, setModelModes] = useState<Record<string, ThinkingMode[]>>(
         user.model_thinking_modes,
     );
+    const [maxInputTokens, setMaxInputTokens] = useState(String(user.max_input_tokens ?? ""));
     const [submitting, setSubmitting] = useState(false);
     const [error, setError] = useState<string | null>(null);
 
@@ -1618,6 +1640,9 @@ function EditUserModal({
                     : {}),
                 ...(shouldUseOverride("model_request_modes")
                     ? { model_request_modes: modelRequestModes }
+                    : {}),
+                ...(shouldUseOverride("max_input_tokens")
+                    ? { max_input_tokens: parseLimitInput(maxInputTokens) ?? 0 }
                     : {}),
             });
             onSaved(updated);
@@ -1741,6 +1766,7 @@ function EditUserModal({
                                 setModelModes(preset.model_thinking_modes);
                                 setRequestModes(preset.allowed_request_modes);
                                 setModelRequestModes(preset.model_request_modes);
+                                setMaxInputTokens(String(preset.max_input_tokens ?? ""));
                             }
                         }}
                         options={[
@@ -1767,6 +1793,7 @@ function EditUserModal({
                                 ["model_thinking_modes", "Per-model thinking modes"],
                                 ["allowed_request_modes", "Request modes"],
                                 ["model_request_modes", "Per-model request modes"],
+                                ["max_input_tokens", "Max input tokens"],
                             ] as const
                         ).map(([field, label]) => (
                             <label
@@ -1809,6 +1836,8 @@ function EditUserModal({
                         onModelLevels={setModelLevels}
                         modelModes={modelModes}
                         onModelModes={setModelModes}
+                        maxInputTokens={maxInputTokens}
+                        onMaxInputTokens={setMaxInputTokens}
                     />
                 )}
 

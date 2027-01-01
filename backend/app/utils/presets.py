@@ -13,6 +13,7 @@ POLICY_COLUMNS = {
     "model_thinking_modes": "model_thinking_modes_json",
     "allowed_request_modes": "allowed_request_modes_json",
     "model_request_modes": "model_request_modes_json",
+    "max_input_tokens": "max_input_tokens",
 }
 
 

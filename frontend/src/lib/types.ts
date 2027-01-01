@@ -331,6 +331,7 @@ export interface Preset {
     model_thinking_levels: Record<string, ThinkingLevel[]>;
     model_thinking_modes: Record<string, ThinkingMode[]>;
     model_request_modes: Record<string, RequestMode[]>;
+    max_input_tokens: number | null;
 }
 
 export interface User {
@@ -359,6 +360,7 @@ export interface User {
     model_thinking_levels: Record<string, ThinkingLevel[]>;
     model_thinking_modes: Record<string, ThinkingMode[]>;
     model_request_modes: Record<string, RequestMode[]>;
+    max_input_tokens: number | null;
     preset_id: string | null;
     preset_overrides: string[];
     last_used_at: string | null;

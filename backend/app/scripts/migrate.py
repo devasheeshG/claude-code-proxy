@@ -124,6 +124,17 @@ def _default_unpinned_egress(connection, table: str, target_id: str) -> None:
     connection.execute(statement.bindparams(bindparam("usable", expanding=True)), {"target_id": target_id, "usable": usable})
 
 
+def _sync_input_limit_columns() -> None:
+    """Add the per-request input limit. Existing users and presets start without one."""
+    for table in ("users", "presets"):
+        with engine.begin() as connection:
+            inspector = inspect(connection)
+            if not inspector.has_table(table) or "max_input_tokens" in {column["name"] for column in inspector.get_columns(table)}:
+                continue
+            connection.exec_driver_sql("SET LOCAL lock_timeout = '20s'")
+            connection.execute(text(f"ALTER TABLE {table} ADD COLUMN max_input_tokens INTEGER"))
+
+
 def sync_canonical_schema() -> None:
     """Apply additive fields introduced after the migration history was squashed."""
     _sync_fallback_model_policy_columns()
@@ -378,6 +389,7 @@ def sync_canonical_schema() -> None:
               AND u.created_at > t.started_at
         """)
         )
+    _sync_input_limit_columns()
 
 
 def main() -> None:
