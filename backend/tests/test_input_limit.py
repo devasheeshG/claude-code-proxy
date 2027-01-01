@@ -1,56 +1,69 @@
-"""Per-user input-token limits are enforced before anything is sent upstream."""
+"""A request whose billed input is over the user's limit is failed after the provider answers."""
 
-import base64
-import struct
+import json
 
-from app.utils import input_limit
+import httpx
+import pytest
+import respx
 
-
-def _png(width: int, height: int) -> str:
-    raw = b"\x89PNG\r\n\x1a\n" + b"\x00\x00\x00\rIHDR" + struct.pack(">II", width, height) + b"\x00" * 20_000
-    return "data:image/png;base64," + base64.b64encode(raw).decode()
+from tests.test_fallbacks import _create, _message
 
 
-def test_inline_images_count_by_size_not_by_encoded_length():
-    body = {"messages": [{"role": "user", "content": [{"type": "image", "source": {"type": "base64", "data": _png(640, 320).split(",")[1]}}]}]}
-    assert 310 <= input_limit.estimate_tokens(body) < 380
+def _sse(cache_read: int) -> bytes:
+    usage = {"input_tokens": 600, "cache_creation_input_tokens": 100, "cache_read_input_tokens": cache_read, "output_tokens": 1}
+    events = [
+        {"type": "message_start", "message": {**_message(), "usage": usage}},
+        {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "secret answer"}},
+        {"type": "message_delta", "delta": {"stop_reason": "end_turn"}, "usage": {"output_tokens": 3}},
+        {"type": "message_stop"},
+    ]
+    return "".join(f"event: {event['type']}\ndata: {json.dumps(event)}\n\n" for event in events).encode()
 
 
-def test_text_that_looks_like_an_image_is_still_counted_as_text():
-    body = {"system": "data:image/png;base64," + "hello world " * 5_000}
-    assert input_limit.estimate_tokens(body) > 9_000
+@pytest.fixture
+def ask(client, admin_headers):
+    _create(client, admin_headers)
+    user = client.post("/api/v1/users", headers=admin_headers, json={"name": "limited", "max_input_tokens": 1000, "fallback_enabled": True})
+    user_id = user.json()["user"]["id"]
+    secret = client.post(f"/api/v1/users/{user_id}/keys", headers=admin_headers, json={"label": "k"}).json()["secret"]
+
+    def _ask(path="/messages"):
+        body = {"model": "claude-haiku-4-5", "max_tokens": 8, "messages": []}
+        return client.post(f"/api/v1{path}", headers={"Authorization": f"Bearer {secret}"}, json=body)
+
+    return _ask
 
 
-def test_thinking_signatures_are_not_counted():
-    body = {"messages": [{"role": "assistant", "content": [{"type": "thinking", "thinking": "", "signature": "A" * 200_000}]}]}
-    assert input_limit.estimate_tokens(body) < 20
+def _upstream(response: httpx.Response):
+    return respx.post("https://fallback.example/v1/messages").mock(return_value=response)
 
 
-def _user_key(client, admin_headers, limit):
-    user = client.post("/api/v1/users", headers=admin_headers, json={"name": "limited", "max_input_tokens": limit}).json()["user"]
-    assert user["max_input_tokens"] == limit
-    secret = client.post(f"/api/v1/users/{user['id']}/keys", headers=admin_headers, json={"label": "k"}).json()["secret"]
-    return user, {"Authorization": f"Bearer {secret}"}
+def _stream(cache_read: int) -> httpx.Response:
+    return httpx.Response(200, content=_sse(cache_read), headers={"content-type": "text/event-stream"})
 
 
-def _payload(words: int) -> dict:
-    return {"model": "claude-opus-5-6", "max_tokens": 16, "messages": [{"role": "user", "content": "word " * words}]}
-
-
-def test_oversized_requests_are_rejected_with_the_message_claude_code_compacts_on(client, admin_headers):
-    _, headers = _user_key(client, admin_headers, 500)
-    response = client.post("/api/v1/messages", headers=headers, json=_payload(2_000))
+@respx.mock
+def test_cached_input_counts_and_no_output_reaches_the_user(ask, client, admin_headers):
+    _upstream(_stream(301))
+    response = ask()
     assert response.status_code == 400, response.text
-    assert response.json()["error"]["type"] == "invalid_request_error"
-    assert response.json()["error"]["message"].startswith("prompt is too long:")
-    unreadable = client.post("/api/v1/messages", headers=headers, content=b"\x1f\x8bnot json")
-    assert unreadable.status_code == 400
+    assert response.json()["error"]["message"] == "prompt is too long: 1001 tokens > 1000 maximum"
+    assert "secret answer" not in response.text
+    events = client.get("/api/v1/events", headers=admin_headers, params={"event_type": "request.rejected"}).json()["events"]
+    assert events[0]["metadata"]["request_outcome"] == "failed"
 
 
-def test_token_counting_stays_available_and_zero_clears_the_limit(client, admin_headers):
-    user, headers = _user_key(client, admin_headers, 500)
-    assert client.post("/api/v1/messages/count_tokens", headers=headers, json=_payload(2_000)).status_code != 400
-    cleared = client.put(f"/api/v1/users/{user['id']}", headers=admin_headers, json={"max_input_tokens": 0})
-    assert cleared.json()["user"]["max_input_tokens"] is None
-    # No account is connected, so an admitted request ends in the pool's error, not a 400.
-    assert client.post("/api/v1/messages", headers=headers, json=_payload(2_000)).status_code != 400
+@respx.mock
+def test_a_stream_within_the_limit_is_relayed_whole(ask):
+    _upstream(_stream(300))
+    response = ask()
+    assert response.status_code == 200
+    assert response.text.count("message_start") >= 1
+    assert "secret answer" in response.text
+    assert "message_stop" in response.text
+
+
+@respx.mock
+def test_a_non_streaming_reply_over_the_limit_gets_a_400(ask):
+    _upstream(httpx.Response(200, json=_message(input_tokens=1001), headers={"content-type": "application/json"}))
+    assert ask().status_code == 400

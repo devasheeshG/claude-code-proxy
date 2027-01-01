@@ -28,7 +28,6 @@ from app.utils import (
     anthropic_fallbacks,
     egress,
     events,
-    input_limit,
     notifications,
     provider_health,
     provider_types,
@@ -659,28 +658,24 @@ async def _send_fallback(connection, request: Request, url: str, body: bytes, fa
     return candidate
 
 
-async def _enforce_input_limit(request: Request, user: UserDb, api_key_id: uuid.UUID, body: object, body_bytes: int) -> Optional[Response]:
-    """Refuse a request whose input is larger than this user may send in one call."""
-    limit = user.max_input_tokens
-    estimated = None
-    if not isinstance(body, dict):
-        message = "This user has an input limit, so the request body must be an uncompressed JSON object."
-    else:
-        if body_bytes * input_limit.MAX_TOKENS_PER_BYTE <= limit:
-            return None
-        estimated = await asyncio.to_thread(input_limit.estimate_tokens, body)
-        if estimated <= limit:
-            return None
-        # Claude Code recognises this wording and compacts the conversation.
-        message = f"prompt is too long: {estimated} tokens > {limit} maximum"
+def _total_input(usage_obj: usage.Usage) -> int:
+    return usage_obj.input_tokens + usage_obj.cache_creation_input_tokens + usage_obj.cache_read_input_tokens
+
+
+def _reject_over_limit(request: Request, user_id, api_key_id, limit: int, used: int, account_id, fallback_id) -> Response:
+    """Fail an answered request whose billed input is over the user's limit."""
+    # Claude Code recognises this wording and compacts the conversation.
+    message = f"prompt is too long: {used} tokens > {limit} maximum"
     _emit_event(
         request,
         "request.rejected",
-        user_id=user.id,
+        user_id=user_id,
         api_key_id=api_key_id,
+        account_id=account_id,
+        fallback_provider_id=fallback_id,
         status_code=status.HTTP_400_BAD_REQUEST,
         message=message,
-        metadata={"max_input_tokens": limit, "estimated_input_tokens": estimated},
+        metadata={"max_input_tokens": limit, "input_tokens": used},
     )
     payload = {"type": "error", "error": {"type": "invalid_request_error", "message": message}}
     return Response(content=json.dumps(payload), status_code=status.HTTP_400_BAD_REQUEST, media_type="application/json")
@@ -761,8 +756,7 @@ async def proxy_messages(
         model_levels = json.loads(user.model_thinking_levels_json or "{}")
         if requested_model_id in model_levels and requested_thinking_level not in model_levels[requested_model_id]:
             raise HTTPException(status_code=403, detail=f"Thinking level is not allowed for model '{requested_model_id}'.")
-        # With an input limit, forward exactly what was measured (duplicate JSON keys collapse here).
-        if effective_model != request_model or user.max_input_tokens:
+        if effective_model != request_model:
             parsed_request["model"] = effective_model
             body = json.dumps(parsed_request, separators=(",", ":")).encode()
             request_model = effective_model
@@ -787,10 +781,6 @@ async def proxy_messages(
         "user_priority": user.priority,
     }
     _emit_event(request, "request.received", user_id=user_id, api_key_id=api_key_id, metadata={"path": request.url.path, "method": request.method})
-    if user.max_input_tokens and not is_count_tokens:
-        rejection = await _enforce_input_limit(request, user, api_key_id, parsed_request, len(body))
-        if rejection is not None:
-            return rejection
 
     # Per-user limits (across ALL of this user's keys), enforced before opening any upstream connection. Unlike keys,
     # users have no global default -- a null/0 limit means no user-level cap.
@@ -1351,6 +1341,7 @@ async def proxy_messages(
     # Keep usage and events on the same proxy-generated correlation ID; the
     # upstream provider ID is preserved separately in the request archive.
     request_id = request.state.proxy_event_request_id
+    input_limit = None if is_count_tokens else user.max_input_tokens
 
     # Non-streaming JSON (count_tokens, stream:false).
     if resp.status_code >= 400 or "text/event-stream" not in content_type:
@@ -1381,6 +1372,8 @@ async def proxy_messages(
                 chosen_fallback_id,
                 _request_duration_ms(request),
             )
+            if input_limit and resp.status_code < 400 and _total_input(parsed_usage) > input_limit:
+                return _reject_over_limit(request, user_id, api_key_id, input_limit, _total_input(parsed_usage), chosen_id, chosen_fallback_id)
 
         raw = _restore_requested_model_in_success_json(raw, resp.status_code, requested_model)
 
@@ -1394,11 +1387,42 @@ async def proxy_messages(
 
     # Streaming SSE: pass through while capturing usage.
     status_code = resp.status_code
+    accumulator = usage.StreamUsageAccumulator(reasoning_level=request_reasoning, started_at=time.perf_counter())
+    frames = _iter_sanitized_sse(resp, usage_accumulator=accumulator)
+    held: list[bytes] = []
+    if input_limit:
+        # The first event carries the billed input, so an over-long request fails before any output is sent.
+        async for chunk in frames:
+            held.append(chunk)
+            if accumulator.usage.usage_reported:
+                break
+        used = _total_input(accumulator.usage)
+        if used > input_limit:
+            captured_usage = _billed(accumulator.result(), resp, request_mode)
+            await frames.aclose()
+            await resp.aclose()
+            _archive_usage(request, captured_usage)
+            _record_usage_safe(
+                user_id,
+                api_key_id,
+                chosen_id,
+                captured_usage,
+                status_code,
+                request_id,
+                chosen_fallback_id,
+                _request_duration_ms(request),
+            )
+            return _reject_over_limit(request, user_id, api_key_id, input_limit, used, chosen_id, chosen_fallback_id)
+
+    async def all_frames():
+        for chunk in held:
+            yield chunk
+        async for chunk in frames:
+            yield chunk
 
     async def stream_body():
-        accumulator = usage.StreamUsageAccumulator(reasoning_level=request_reasoning, started_at=time.perf_counter())
         try:
-            async for chunk in _iter_sanitized_sse(resp, usage_accumulator=accumulator):
+            async for chunk in all_frames():
                 accumulator.observe_output(chunk)
                 yield _restore_requested_model_in_sse_frame(chunk, requested_model)
         finally:
